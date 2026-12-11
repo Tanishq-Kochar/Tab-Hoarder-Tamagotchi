@@ -1,8 +1,8 @@
 {
-  "name": "wxt-starter",
-  "version": "0.0.0",
+  "name": "tab-hoarder-tamagotchi",
+  "version": "1.0.0",
   "private": true,
-  "description": "manifest.json description",
+  "description": "Retro Chrome MV3 Tamagotchi pet powered by your tab hygiene.",
   "type": "module",
   "scripts": {
     "dev": "wxt",
@@ -15,9 +15,17 @@
     "postinstall": "wxt prepare"
   },
   "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@wxt-dev/module-react": "^1.2.2",
     "typescript": "^5.9.3",
     "vite": "^8.1.5",
     "web-ext": "^10.5.0",
     "wxt": "^0.21.3"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

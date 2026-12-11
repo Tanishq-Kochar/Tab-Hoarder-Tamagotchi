@@ -1,4 +1,15 @@
 import { defineConfig } from 'wxt';
 
-// See https://wxt.dev/api/reference/wxt/interfaces/inlineconfig.html
-export default defineConfig({});
+export default defineConfig({
+  modules: ['@wxt-dev/module-react'],
+  manifest: {
+    name: 'Tab-Hoarder Tamagotchi',
+    short_name: 'Tabby',
+    description:
+      'Keep your Chrome tabs tidy to keep Tabby healthy, happy, and evolving from Pixel Egg to Tab Dragon.',
+    permissions: ['tabs', 'storage', 'alarms'],
+    action: {
+      default_title: 'Tab-Hoarder Tamagotchi',
+    },
+  },
+});
