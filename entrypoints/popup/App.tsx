@@ -6,18 +6,25 @@ import {
   STORAGE_KEY,
   closeSingleStaleTab,
   computeEvolutionProgress,
+  computeEvolutionStage,
   computeMood,
   createDefaultPetState,
+  formatLocalDateKey,
   formatTabAge,
   getOldestUntouchedTab,
   getStaleTabs,
   loadPetState,
   purgeStaleTabs,
   setCornerOverlayEnabled,
+  setSoundEnabled,
   syncTabsAndBadge,
+  type CryoVaultEntry,
   type PetState,
+  type ReviveResult,
   type StaleTabInfo,
+  type ZapResult,
 } from '../../utils/petEngine';
+import { playEvolutionFanfare, playFeedChime, playLaserZap } from '../../utils/sfx';
 
 interface SegmentedBarProps {
   label: string;
@@ -40,7 +47,13 @@ const SegmentedBar: React.FC<SegmentedBarProps> = ({
         <span>{label}</span>
         <span>{valueText}</span>
       </div>
-      <div className="segmented-track" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+      <div
+        className="segmented-track"
+        role="progressbar"
+        aria-valuenow={percent}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
         {Array.from({ length: 10 }, (_, idx) => {
           const isFilled = idx < filledSegments;
           return (
@@ -56,6 +69,31 @@ const SegmentedBar: React.FC<SegmentedBarProps> = ({
   );
 };
 
+function extractDomain(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.hostname.replace(/^www\./, '') || parsed.protocol.replace(/:$/, '');
+  } catch {
+    return rawUrl;
+  }
+}
+
+function escapeMarkdownTitle(title: string): string {
+  return title.replace(/[\[\]]/g, '\\$&').replace(/\r?\n/g, ' ').trim();
+}
+
+function sendRuntimeMessage<T>(payload: Record<string, unknown>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage(payload, (response) => {
+      if (chrome.runtime.lastError) {
+        reject(new Error(chrome.runtime.lastError.message));
+        return;
+      }
+      resolve(response as T);
+    });
+  });
+}
+
 export default function App() {
   const [petState, setPetState] = useState<PetState>(() => createDefaultPetState());
   const [tabCount, setTabCount] = useState<number>(0);
@@ -63,6 +101,8 @@ export default function App() {
   const [oldestTab, setOldestTab] = useState<StaleTabInfo | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [isPurging, setIsPurging] = useState(false);
+  const [isZapping, setIsZapping] = useState(false);
+  const [vaultOpen, setVaultOpen] = useState(false);
   const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -131,32 +171,139 @@ export default function App() {
     if (isPurging) return;
     setIsPurging(true);
     try {
+      const prevStage = computeEvolutionStage(petState.xp);
       const result = await purgeStaleTabs();
       await refreshView(false);
+
       if (result.closedCount === 0) {
         showToast('No 48h+ stale tabs to purge right now!');
       } else {
-        showToast(
-          `Purged ${result.closedCount} tab${result.closedCount === 1 ? '' : 's'}! +${result.hpGained} HP, +${result.xpGained} XP`,
-        );
+        const nextStage = computeEvolutionStage(result.state.xp);
+        if (nextStage !== prevStage) {
+          playEvolutionFanfare(result.state.soundEnabled);
+          showToast(
+            `Evolved into ${nextStage}! Archived ${result.closedCount} tab${result.closedCount === 1 ? '' : 's'} (+${result.hpGained} HP, +${result.xpGained} XP)`,
+          );
+        } else {
+          playFeedChime(result.state.soundEnabled);
+          showToast(
+            `Purged & vaulted ${result.closedCount} tab${result.closedCount === 1 ? '' : 's'}! +${result.hpGained} HP, +${result.xpGained} XP`,
+          );
+        }
       }
     } finally {
       setIsPurging(false);
     }
   };
 
+  const handleZapDuplicates = async () => {
+    if (isZapping) return;
+    setIsZapping(true);
+    try {
+      const prevStage = computeEvolutionStage(petState.xp);
+      const response = await sendRuntimeMessage<{ ok: boolean; result?: ZapResult }>({
+        type: 'ZAP_DUPLICATES',
+      });
+      await refreshView(false);
+
+      const result = response?.result;
+      if (!response?.ok || !result || result.zappedCount === 0) {
+        showToast('No duplicate tabs left to zap!');
+        return;
+      }
+
+      const nextStage = computeEvolutionStage(result.state.xp);
+      playLaserZap(result.state.soundEnabled);
+      if (nextStage !== prevStage) {
+        window.setTimeout(() => playEvolutionFanfare(result.state.soundEnabled), 180);
+        showToast(
+          `Zapped ${result.zappedCount} dupes & evolved into ${nextStage}! (+${result.hpGained} HP, +${result.xpGained} XP)`,
+        );
+      } else {
+        showToast(
+          `Zapped ${result.zappedCount} duplicate${result.zappedCount === 1 ? '' : 's'}! +${result.hpGained} HP, +${result.xpGained} XP`,
+        );
+      }
+    } finally {
+      setIsZapping(false);
+    }
+  };
+
   const handleCloseSingle = async (tab: StaleTabInfo) => {
+    const prevStage = computeEvolutionStage(petState.xp);
     const result = await closeSingleStaleTab(tab.id);
     await refreshView(false);
     if (result.xpGained > 0) {
-      showToast(`Fed ${petState.name}! +${result.hpGained} HP, +${result.xpGained} XP`);
+      const nextStage = computeEvolutionStage(result.state.xp);
+      if (nextStage !== prevStage) {
+        playEvolutionFanfare(result.state.soundEnabled);
+        showToast(`Evolved into ${nextStage}! +${result.hpGained} HP, +${result.xpGained} XP`);
+      } else {
+        playFeedChime(result.state.soundEnabled);
+        showToast(`Fed ${petState.name} & vaulted! +${result.hpGained} HP, +${result.xpGained} XP`);
+      }
     }
+  };
+
+  const handleReviveVaultTab = async (entry: CryoVaultEntry) => {
+    const response = await sendRuntimeMessage<{ ok: boolean; result?: ReviveResult }>({
+      type: 'REVIVE_VAULT_TAB',
+      id: entry.id,
+      url: entry.url,
+    });
+    await refreshView(false);
+    if (response?.ok && response.result?.revived) {
+      showToast(`Revived "${entry.title.slice(0, 24)}" in background tab!`);
+    }
+  };
+
+  const handleClearVault = async () => {
+    await sendRuntimeMessage<{ ok: boolean; state?: PetState }>({
+      type: 'CLEAR_VAULT',
+    });
+    await refreshView(false);
+    showToast('Cryo-Vault cleared.');
+  };
+
+  const handleExportMarkdown = () => {
+    if (petState.cryoVault.length === 0) return;
+
+    const dateKey = formatLocalDateKey(Date.now());
+    const lines = [
+      `# Tab-Hoarder Tamagotchi — Cryo-Vault (${dateKey})`,
+      '',
+      ...petState.cryoVault.map((entry) => {
+        const safeTitle = escapeMarkdownTitle(entry.title || entry.url);
+        return `- [ ] [${safeTitle}](${entry.url})`;
+      }),
+      '',
+    ];
+
+    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+    const blobUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = blobUrl;
+    anchor.download = `tabby-cryo-vault-${dateKey}.md`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    showToast(`Exported ${petState.cryoVault.length} Cryo-Vault links to .md!`);
   };
 
   const handleToggleOverlay = async () => {
     const nextEnabled = !petState.cornerOverlayEnabled;
     const updated = await setCornerOverlayEnabled(nextEnabled);
     setPetState(updated);
+  };
+
+  const handleToggleSound = async () => {
+    const nextEnabled = !petState.soundEnabled;
+    const updated = await setSoundEnabled(nextEnabled);
+    setPetState(updated);
+    if (nextEnabled) {
+      playFeedChime(true);
+    }
   };
 
   const mood = computeMood(petState.hp, tabCount);
@@ -178,12 +325,32 @@ export default function App() {
         </div>
         <div className="hud-stats-row">
           <span className="stat-chip stat-chip-xp">★ {petState.xp} XP</span>
-          <span
-            className="stat-chip stat-chip-streak"
-            title="Consecutive days keeping open tabs at 15 or fewer"
-          >
-            🔥 {petState.streakDays}d STREAK
-          </span>
+          <div className="hud-stats-right">
+            <span
+              className="stat-chip stat-chip-streak"
+              title="Consecutive days keeping open tabs at 15 or fewer"
+            >
+              🔥 {petState.streakDays}d STREAK
+            </span>
+            <button
+              type="button"
+              className={`sfx-toggle-btn ${petState.soundEnabled ? '' : 'sfx-muted'}`}
+              onClick={() => void handleToggleSound()}
+              aria-label={petState.soundEnabled ? 'Mute 8-bit sound effects' : 'Unmute 8-bit sound effects'}
+              aria-pressed={petState.soundEnabled}
+              title={petState.soundEnabled ? 'SFX: ON (click to mute)' : 'SFX: MUTED (click to unmute)'}
+            >
+              {petState.soundEnabled ? (
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M2 6h3l4-3v10L5 10H2V6zm9.5-1.5 1-1A6.5 6.5 0 0 1 12.5 12.5l-1-1a5 5 0 0 0 0-7zm-1.8 1.8 1-1a4 4 0 0 1 0 5.4l-1-1a2.5 2.5 0 0 0 0-3.4z" />
+                </svg>
+              ) : (
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M2 6h3l4-3v10L5 10H2V6zm9.2.2L12.6 7.6 14 6.2l1 1L13.6 8.6 15 10l-1 1-1.4-1.4L11.2 11l-1-1 1.4-1.4-1.4-1.4 1-1z" />
+                </svg>
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -253,7 +420,7 @@ export default function App() {
                   type="button"
                   className="graveyard-close-btn"
                   onClick={() => void handleCloseSingle(tab)}
-                  title={`Close "${tab.title}" (+5 HP, +15 XP)`}
+                  title={`Archive & close "${tab.title}" (+5 HP, +15 XP)`}
                   aria-label={`Close stale tab ${tab.title}`}
                 >
                   ×
@@ -263,6 +430,19 @@ export default function App() {
           </ul>
         )}
       </section>
+
+      {petState.duplicateCount > 0 && (
+        <button
+          type="button"
+          className="zap-btn"
+          onClick={() => void handleZapDuplicates()}
+          disabled={isZapping}
+        >
+          {isZapping
+            ? 'Zapping Duplicates...'
+            : `⚡ Zap ${petState.duplicateCount} Duplicate ${petState.duplicateCount === 1 ? 'Tab' : 'Tabs'} (+HP)`}
+        </button>
+      )}
 
       <button
         type="button"
@@ -276,6 +456,72 @@ export default function App() {
             ? `Purge Stale Tabs & Feed (${staleTabs.length})`
             : 'Purge Stale Tabs & Feed (0)'}
       </button>
+
+      <section className="vault-panel">
+        <button
+          type="button"
+          className="vault-trigger"
+          aria-expanded={vaultOpen}
+          onClick={() => setVaultOpen((prev) => !prev)}
+        >
+          <span className="vault-trigger-left">
+            <span>❄ Cryo-Vault ({petState.cryoVault.length} saved)</span>
+          </span>
+          <span className="vault-chevron">{vaultOpen ? '▲' : '▼'}</span>
+        </button>
+
+        {vaultOpen && (
+          <div className="vault-body">
+            <div className="vault-actions">
+              <button
+                type="button"
+                className="vault-action-btn"
+                onClick={handleExportMarkdown}
+                disabled={petState.cryoVault.length === 0}
+              >
+                ⬇ Export .md
+              </button>
+              <button
+                type="button"
+                className="vault-action-btn vault-clear-btn"
+                onClick={() => void handleClearVault()}
+                disabled={petState.cryoVault.length === 0}
+              >
+                Clear Vault
+              </button>
+            </div>
+
+            {petState.cryoVault.length === 0 ? (
+              <div className="graveyard-empty">
+                Purged stale tabs are safely frozen here for 1-click recovery.
+              </div>
+            ) : (
+              <ul className="vault-list">
+                {petState.cryoVault.map((entry) => (
+                  <li key={entry.id} className="vault-item">
+                    <div className="vault-item-info">
+                      <span className="vault-item-title" title={entry.title}>
+                        {entry.title}
+                      </span>
+                      <span className="vault-item-domain" title={entry.url}>
+                        {extractDomain(entry.url)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="vault-revive-btn"
+                      onClick={() => void handleReviveVaultTab(entry)}
+                      title={`Reopen ${entry.url} in a background tab`}
+                    >
+                      Revive
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </section>
 
       <footer className="overlay-toggle-row">
         <div className="overlay-toggle-label">

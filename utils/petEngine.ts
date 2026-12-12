@@ -2,6 +2,15 @@ export type PetMood = 'happy' | 'sweating' | 'sick' | 'critical';
 
 export type EvolutionStage = 'Pixel Egg' | 'Sproutling' | 'Tab Dragon';
 
+export interface CryoVaultEntry {
+  id: string;
+  title: string;
+  url: string;
+  favIconUrl?: string;
+  closedAt: number;
+  ageHours: number;
+}
+
 export interface PetState {
   name: string;
   hp: number;
@@ -10,8 +19,11 @@ export interface PetState {
   lastStreakDate: string | null;
   tabLastActive: Record<string, number>;
   cornerOverlayEnabled: boolean;
+  soundEnabled: boolean;
   lastTick: number;
   lastKnownTabCount: number;
+  duplicateCount: number;
+  cryoVault: CryoVaultEntry[];
 }
 
 export interface StaleTabInfo {
@@ -27,6 +39,19 @@ export interface PurgeResult {
   closedCount: number;
   hpGained: number;
   xpGained: number;
+  state: PetState;
+}
+
+export interface ZapResult {
+  zappedCount: number;
+  hpGained: number;
+  xpGained: number;
+  state: PetState;
+}
+
+export interface ReviveResult {
+  revived: boolean;
+  entry?: CryoVaultEntry;
   state: PetState;
 }
 
@@ -46,6 +71,9 @@ export const STALE_THRESHOLD_MS = 48 * 60 * 60 * 1000; // 48 hours
 export const LOW_TAB_STREAK_LIMIT = 15;
 export const HP_PER_PURGED_TAB = 5;
 export const XP_PER_PURGED_TAB = 15;
+export const HP_PER_ZAPPED_DUPLICATE = 3;
+export const XP_PER_ZAPPED_DUPLICATE = 10;
+export const CRYO_VAULT_MAX_ENTRIES = 100;
 export const OVERLAY_HP_THRESHOLD = 40;
 
 export const MOOD_COLORS: Record<PetMood, string> = {
@@ -71,8 +99,11 @@ export function createDefaultPetState(now = Date.now()): PetState {
     lastStreakDate: null,
     tabLastActive: {},
     cornerOverlayEnabled: true,
+    soundEnabled: true,
     lastTick: now,
     lastKnownTabCount: 0,
+    duplicateCount: 0,
+    cryoVault: [],
   };
 }
 
@@ -206,6 +237,74 @@ export function formatTabAge(ageMs: number): string {
   return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
 }
 
+export function normalizeUrlForDuplicates(rawUrl?: string): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+
+  try {
+    const parsed = new URL(trimmed);
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    return `${parsed.protocol}//${parsed.host}${cleanPath}${parsed.search}`;
+  } catch {
+    const withoutHash = trimmed.split('#')[0] ?? '';
+    return withoutHash.replace(/\/+$/, '') || null;
+  }
+}
+
+export function findDuplicateTabIds(
+  tabs: chrome.tabs.Tab[],
+  tabLastActive: Record<string, number>,
+  now = Date.now(),
+): number[] {
+  const groups = new Map<string, chrome.tabs.Tab[]>();
+
+  for (const tab of tabs) {
+    if (tab.id === undefined) continue;
+    const normalized = normalizeUrlForDuplicates(tab.url);
+    if (!normalized) continue;
+
+    const bucket = groups.get(normalized);
+    if (bucket) {
+      bucket.push(tab);
+    } else {
+      groups.set(normalized, [tab]);
+    }
+  }
+
+  const duplicateIds: number[] = [];
+
+  for (const group of groups.values()) {
+    if (group.length <= 1) continue;
+
+    // Keep the most recently active copy (currently active tab takes top priority)
+    const sorted = [...group].sort((a, b) => {
+      if (a.active !== b.active) return a.active ? -1 : 1;
+      const aTime = resolveTabLastActive(a, tabLastActive, now);
+      const bTime = resolveTabLastActive(b, tabLastActive, now);
+      if (aTime !== bTime) return bTime - aTime;
+      return (b.id ?? 0) - (a.id ?? 0);
+    });
+
+    for (let i = 1; i < sorted.length; i++) {
+      const id = sorted[i]?.id;
+      if (id !== undefined) {
+        duplicateIds.push(id);
+      }
+    }
+  }
+
+  return duplicateIds;
+}
+
+export function countDuplicateTabs(
+  tabs: chrome.tabs.Tab[],
+  tabLastActive: Record<string, number>,
+  now = Date.now(),
+): number {
+  return findDuplicateTabIds(tabs, tabLastActive, now).length;
+}
+
 export function isEligibleStaleTab(
   tab: chrome.tabs.Tab,
   tabLastActive: Record<string, number>,
@@ -286,6 +385,52 @@ export function getOldestUntouchedTab(
   return oldest;
 }
 
+function createVaultEntry(tab: StaleTabInfo, closedAt: number, index: number): CryoVaultEntry {
+  return {
+    id: `${closedAt}-${tab.id}-${index}`,
+    title: tab.title,
+    url: tab.url,
+    favIconUrl: tab.favIconUrl,
+    closedAt,
+    ageHours: Math.max(0, Math.round(tab.ageMs / (60 * 60 * 1000))),
+  };
+}
+
+function mergeCryoVault(
+  existing: CryoVaultEntry[],
+  additions: CryoVaultEntry[],
+): CryoVaultEntry[] {
+  const validAdditions = additions.filter((entry) => Boolean(entry.url));
+  return [...validAdditions, ...existing].slice(0, CRYO_VAULT_MAX_ENTRIES);
+}
+
+function sanitizeCryoVault(raw: unknown): CryoVaultEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const entries: CryoVaultEntry[] = [];
+  for (let i = 0; i < raw.length && entries.length < CRYO_VAULT_MAX_ENTRIES; i++) {
+    const item = raw[i] as Partial<CryoVaultEntry> | null;
+    if (!item || typeof item !== 'object' || typeof item.url !== 'string' || !item.url) {
+      continue;
+    }
+    const closedAt =
+      typeof item.closedAt === 'number' && Number.isFinite(item.closedAt)
+        ? item.closedAt
+        : Date.now();
+    entries.push({
+      id: typeof item.id === 'string' && item.id ? item.id : `${closedAt}-${i}`,
+      title: typeof item.title === 'string' && item.title.trim() ? item.title : item.url,
+      url: item.url,
+      favIconUrl: typeof item.favIconUrl === 'string' ? item.favIconUrl : undefined,
+      closedAt,
+      ageHours:
+        typeof item.ageHours === 'number' && Number.isFinite(item.ageHours)
+          ? Math.max(0, Math.round(item.ageHours))
+          : 0,
+    });
+  }
+  return entries;
+}
+
 // Serialize storage mutations within a single wake cycle to prevent lost updates
 // without storing any persistent pet state in memory.
 let mutationQueue: Promise<unknown> = Promise.resolve();
@@ -311,7 +456,10 @@ export async function loadPetState(): Promise<PetState> {
   return {
     name: typeof raw.name === 'string' && raw.name.trim() ? raw.name : defaults.name,
     hp: typeof raw.hp === 'number' && Number.isFinite(raw.hp) ? clampHp(raw.hp) : defaults.hp,
-    xp: typeof raw.xp === 'number' && Number.isFinite(raw.xp) ? Math.max(0, Math.floor(raw.xp)) : defaults.xp,
+    xp:
+      typeof raw.xp === 'number' && Number.isFinite(raw.xp)
+        ? Math.max(0, Math.floor(raw.xp))
+        : defaults.xp,
     streakDays:
       typeof raw.streakDays === 'number' && Number.isFinite(raw.streakDays)
         ? Math.max(0, Math.floor(raw.streakDays))
@@ -323,6 +471,8 @@ export async function loadPetState(): Promise<PetState> {
       typeof raw.cornerOverlayEnabled === 'boolean'
         ? raw.cornerOverlayEnabled
         : defaults.cornerOverlayEnabled,
+    soundEnabled:
+      typeof raw.soundEnabled === 'boolean' ? raw.soundEnabled : defaults.soundEnabled,
     lastTick:
       typeof raw.lastTick === 'number' && Number.isFinite(raw.lastTick)
         ? raw.lastTick
@@ -331,6 +481,11 @@ export async function loadPetState(): Promise<PetState> {
       typeof raw.lastKnownTabCount === 'number' && Number.isFinite(raw.lastKnownTabCount)
         ? Math.max(0, Math.floor(raw.lastKnownTabCount))
         : defaults.lastKnownTabCount,
+    duplicateCount:
+      typeof raw.duplicateCount === 'number' && Number.isFinite(raw.duplicateCount)
+        ? Math.max(0, Math.floor(raw.duplicateCount))
+        : defaults.duplicateCount,
+    cryoVault: sanitizeCryoVault(raw.cryoVault),
   };
 }
 
@@ -377,6 +532,7 @@ export async function syncTabsAndBadge(
     }
 
     const openTabCount = tabs.length;
+    const duplicateCount = countDuplicateTabs(tabs, nextTabLastActive, now);
     const streak = updateStreakForTabCount(state, openTabCount, now);
 
     const nextState: PetState = {
@@ -384,6 +540,7 @@ export async function syncTabsAndBadge(
       ...streak,
       tabLastActive: nextTabLastActive,
       lastKnownTabCount: openTabCount,
+      duplicateCount,
     };
 
     await savePetState(nextState);
@@ -413,6 +570,8 @@ export async function runHealthTick(): Promise<PetState> {
         : resolveTabLastActive(tab, state.tabLastActive, now);
     }
 
+    const duplicateCount = countDuplicateTabs(tabs, nextTabLastActive, now);
+
     const nextState: PetState = {
       ...state,
       hp: nextHp,
@@ -421,6 +580,7 @@ export async function runHealthTick(): Promise<PetState> {
       tabLastActive: nextTabLastActive,
       lastTick: now,
       lastKnownTabCount: openTabCount,
+      duplicateCount,
     };
 
     await savePetState(nextState);
@@ -438,6 +598,11 @@ export async function purgeStaleTabs(): Promise<PurgeResult> {
     if (staleTabs.length === 0) {
       return { closedCount: 0, hpGained: 0, xpGained: 0, state };
     }
+
+    // Archive into Cryo-Vault BEFORE closing tabs so users never lose links
+    const archivedEntries = staleTabs.map((tab, idx) => createVaultEntry(tab, now, idx));
+    const nextCryoVault = mergeCryoVault(state.cryoVault, archivedEntries);
+    await savePetState({ ...state, cryoVault: nextCryoVault });
 
     const idsToClose = staleTabs.map((t) => t.id);
     await chrome.tabs.remove(idsToClose);
@@ -462,6 +627,7 @@ export async function purgeStaleTabs(): Promise<PurgeResult> {
     }
 
     const streak = updateStreakForTabCount(state, remainingTabs.length, now);
+    const duplicateCount = countDuplicateTabs(remainingTabs, nextTabLastActive, now);
     const nextState: PetState = {
       ...state,
       hp: nextHp,
@@ -469,6 +635,8 @@ export async function purgeStaleTabs(): Promise<PurgeResult> {
       ...streak,
       tabLastActive: nextTabLastActive,
       lastKnownTabCount: remainingTabs.length,
+      duplicateCount,
+      cryoVault: nextCryoVault,
     };
 
     await savePetState(nextState);
@@ -489,6 +657,21 @@ export async function closeSingleStaleTab(tabId: number): Promise<PurgeResult> {
     const [state, tabs] = await Promise.all([loadPetState(), chrome.tabs.query({})]);
     const targetTab = tabs.find((t) => t.id === tabId);
     const wasStale = targetTab ? isEligibleStaleTab(targetTab, state.tabLastActive, now) : false;
+
+    let nextCryoVault = state.cryoVault;
+    if (targetTab && wasStale && targetTab.id !== undefined) {
+      const lastActive = resolveTabLastActive(targetTab, state.tabLastActive, now);
+      const staleInfo: StaleTabInfo = {
+        id: targetTab.id,
+        title: targetTab.title?.trim() || targetTab.url || `Tab #${targetTab.id}`,
+        url: targetTab.url || '',
+        favIconUrl: targetTab.favIconUrl,
+        lastActive,
+        ageMs: Math.max(0, now - lastActive),
+      };
+      nextCryoVault = mergeCryoVault(state.cryoVault, [createVaultEntry(staleInfo, now, 0)]);
+      await savePetState({ ...state, cryoVault: nextCryoVault });
+    }
 
     try {
       await chrome.tabs.remove(tabId);
@@ -511,6 +694,7 @@ export async function closeSingleStaleTab(tabId: number): Promise<PurgeResult> {
     }
 
     const streak = updateStreakForTabCount(state, remainingTabs.length, now);
+    const duplicateCount = countDuplicateTabs(remainingTabs, nextTabLastActive, now);
     const nextState: PetState = {
       ...state,
       hp: nextHp,
@@ -518,6 +702,8 @@ export async function closeSingleStaleTab(tabId: number): Promise<PurgeResult> {
       ...streak,
       tabLastActive: nextTabLastActive,
       lastKnownTabCount: remainingTabs.length,
+      duplicateCount,
+      cryoVault: nextCryoVault,
     };
 
     await savePetState(nextState);
@@ -532,12 +718,153 @@ export async function closeSingleStaleTab(tabId: number): Promise<PurgeResult> {
   });
 }
 
+export async function reviveVaultTab(selector: {
+  id?: string;
+  url?: string;
+}): Promise<ReviveResult> {
+  return enqueueMutation(async () => {
+    const now = Date.now();
+    const state = await loadPetState();
+
+    const index = state.cryoVault.findIndex((entry) => {
+      if (selector.id && entry.id === selector.id) return true;
+      if (!selector.id && selector.url && entry.url === selector.url) return true;
+      return false;
+    });
+
+    if (index === -1) {
+      return { revived: false, state };
+    }
+
+    const entry = state.cryoVault[index];
+    if (!entry) {
+      return { revived: false, state };
+    }
+    await chrome.tabs.create({ url: entry.url, active: false });
+
+    const nextCryoVault = [
+      ...state.cryoVault.slice(0, index),
+      ...state.cryoVault.slice(index + 1),
+    ];
+
+    const tabs = await chrome.tabs.query({});
+    const nextTabLastActive: Record<string, number> = {};
+    for (const tab of tabs) {
+      if (tab.id === undefined) continue;
+      nextTabLastActive[String(tab.id)] = tab.active
+        ? now
+        : resolveTabLastActive(tab, state.tabLastActive, now);
+    }
+
+    const streak = updateStreakForTabCount(state, tabs.length, now);
+    const duplicateCount = countDuplicateTabs(tabs, nextTabLastActive, now);
+
+    const nextState: PetState = {
+      ...state,
+      ...streak,
+      tabLastActive: nextTabLastActive,
+      lastKnownTabCount: tabs.length,
+      duplicateCount,
+      cryoVault: nextCryoVault,
+    };
+
+    await savePetState(nextState);
+    await updateActionBadge(tabs.length, nextState.hp);
+
+    return { revived: true, entry, state: nextState };
+  });
+}
+
+export async function zapDuplicateTabs(): Promise<ZapResult> {
+  return enqueueMutation(async () => {
+    const now = Date.now();
+    const [state, tabs] = await Promise.all([loadPetState(), chrome.tabs.query({})]);
+    const duplicateIds = findDuplicateTabIds(tabs, state.tabLastActive, now);
+
+    if (duplicateIds.length === 0) {
+      if (state.duplicateCount !== 0) {
+        const updated = { ...state, duplicateCount: 0 };
+        await savePetState(updated);
+        return { zappedCount: 0, hpGained: 0, xpGained: 0, state: updated };
+      }
+      return { zappedCount: 0, hpGained: 0, xpGained: 0, state };
+    }
+
+    await chrome.tabs.remove(duplicateIds);
+
+    const remainingTabs = await chrome.tabs.query({});
+    const zappedCount = duplicateIds.length;
+    const rawHpGain = zappedCount * HP_PER_ZAPPED_DUPLICATE;
+    const nextHp = clampHp(state.hp + rawHpGain);
+    const hpGained = nextHp - state.hp;
+    const xpGained = zappedCount * XP_PER_ZAPPED_DUPLICATE;
+    const nextXp = state.xp + xpGained;
+
+    const closedSet = new Set(duplicateIds.map(String));
+    const nextTabLastActive: Record<string, number> = {};
+    for (const tab of remainingTabs) {
+      if (tab.id === undefined) continue;
+      const key = String(tab.id);
+      if (closedSet.has(key)) continue;
+      nextTabLastActive[key] = tab.active
+        ? now
+        : resolveTabLastActive(tab, state.tabLastActive, now);
+    }
+
+    const streak = updateStreakForTabCount(state, remainingTabs.length, now);
+    const duplicateCount = countDuplicateTabs(remainingTabs, nextTabLastActive, now);
+    const nextState: PetState = {
+      ...state,
+      hp: nextHp,
+      xp: nextXp,
+      ...streak,
+      tabLastActive: nextTabLastActive,
+      lastKnownTabCount: remainingTabs.length,
+      duplicateCount,
+    };
+
+    await savePetState(nextState);
+    await updateActionBadge(remainingTabs.length, nextState.hp);
+
+    return {
+      zappedCount,
+      hpGained,
+      xpGained,
+      state: nextState,
+    };
+  });
+}
+
+export async function clearCryoVault(): Promise<PetState> {
+  return enqueueMutation(async () => {
+    const state = await loadPetState();
+    const nextState: PetState = {
+      ...state,
+      cryoVault: [],
+    };
+    await savePetState(nextState);
+    return nextState;
+  });
+}
+
 export async function setCornerOverlayEnabled(enabled: boolean): Promise<PetState> {
   return enqueueMutation(async () => {
     const state = await loadPetState();
     const nextState: PetState = {
       ...state,
       cornerOverlayEnabled: enabled,
+    };
+    await savePetState(nextState);
+    return nextState;
+  });
+}
+
+export async function setSoundEnabled(enabled: boolean): Promise<PetState> {
+  return enqueueMutation(async () => {
+    const state = await loadPetState();
+    const nextState: PetState = {
+      ...state,
+      soundEnabled: enabled,
     };
     await savePetState(nextState);
     return nextState;
