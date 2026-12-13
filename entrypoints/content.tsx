@@ -20,6 +20,7 @@ const CornerOverlay: React.FC = () => {
 
     const syncFromStorage = async () => {
       try {
+        if (!chrome?.storage?.local) return;
         const state = await loadPetState();
         if (!active) return;
         setPetState(state);
@@ -27,7 +28,7 @@ const CornerOverlay: React.FC = () => {
           setDismissed(false);
         }
       } catch {
-        // Ignore if extension context was invalidated on reload
+        // Ignore if extension context was invalidated after reload/update
       }
     };
 
@@ -42,10 +43,19 @@ const CornerOverlay: React.FC = () => {
       }
     };
 
-    chrome.storage.onChanged.addListener(handleStorageChange);
+    try {
+      chrome.storage?.onChanged?.addListener(handleStorageChange);
+    } catch {
+      // Ignore if extension context is unavailable
+    }
+
     return () => {
       active = false;
-      chrome.storage.onChanged.removeListener(handleStorageChange);
+      try {
+        chrome.storage?.onChanged?.removeListener(handleStorageChange);
+      } catch {
+        // Ignore cleanup errors on invalidated context
+      }
     };
   }, []);
 
@@ -169,22 +179,35 @@ export default defineContentScript({
   matches: ['<all_urls>'],
   cssInjectionMode: 'ui',
   async main(ctx) {
-    const ui = await createShadowRootUi(ctx, {
-      name: 'tab-hoarder-tamagotchi-overlay',
-      position: 'overlay',
-      anchor: 'body',
-      onMount(container) {
-        const wrapper = document.createElement('div');
-        container.appendChild(wrapper);
-        const root = ReactDOM.createRoot(wrapper);
-        root.render(<CornerOverlay />);
-        return root;
-      },
-      onRemove(root) {
-        root?.unmount();
-      },
-    });
+    // Skip non-HTML documents (e.g. raw XML/SVG/PDF) or missing body
+    if (!document?.body || ctx.isInvalid) {
+      return;
+    }
 
-    ui.mount();
+    try {
+      const ui = await createShadowRootUi(ctx, {
+        name: 'tab-hoarder-tamagotchi-overlay',
+        position: 'overlay',
+        anchor: 'body',
+        onMount(container) {
+          if (!container) return undefined;
+          container.style.pointerEvents = 'none';
+          const wrapper = document.createElement('div');
+          container.appendChild(wrapper);
+          const root = ReactDOM.createRoot(wrapper);
+          root.render(<CornerOverlay />);
+          return root;
+        },
+        onRemove(root) {
+          root?.unmount();
+        },
+      });
+
+      if (!ctx.isInvalid) {
+        ui.mount();
+      }
+    } catch {
+      // Fail silently on restricted or synthetic host documents so page layout is never affected
+    }
   },
 });

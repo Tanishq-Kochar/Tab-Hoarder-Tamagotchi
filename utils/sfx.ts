@@ -5,17 +5,21 @@ let sharedCtx: AudioContext | null = null;
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
 
-  const win = window as Window & { webkitAudioContext?: AudioContextCtor };
-  const Ctor = window.AudioContext ?? win.webkitAudioContext;
-  if (!Ctor) return null;
+  try {
+    const win = window as Window & { webkitAudioContext?: AudioContextCtor };
+    const Ctor = window.AudioContext ?? win.webkitAudioContext;
+    if (!Ctor) return null;
 
-  if (!sharedCtx || sharedCtx.state === 'closed') {
-    sharedCtx = new Ctor();
+    if (!sharedCtx || sharedCtx.state === 'closed') {
+      sharedCtx = new Ctor();
+    }
+    if (sharedCtx.state === 'suspended') {
+      void sharedCtx.resume().catch(() => {});
+    }
+    return sharedCtx;
+  } catch {
+    return null;
   }
-  if (sharedCtx.state === 'suspended') {
-    void sharedCtx.resume().catch(() => {});
-  }
-  return sharedCtx;
 }
 
 function scheduleTone(
@@ -29,25 +33,38 @@ function scheduleTone(
     volume?: number;
   },
 ): void {
-  const { type, startFreq, endFreq, startTime, duration, volume = 0.08 } = options;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
+  try {
+    const { type, startFreq, endFreq, startTime, duration, volume = 0.08 } = options;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
 
-  osc.type = type;
-  osc.frequency.setValueAtTime(startFreq, startTime);
-  if (endFreq !== undefined && endFreq > 0) {
-    osc.frequency.exponentialRampToValueAtTime(endFreq, startTime + duration);
+    osc.type = type;
+    osc.frequency.setValueAtTime(startFreq, startTime);
+    if (endFreq !== undefined && endFreq > 0) {
+      osc.frequency.exponentialRampToValueAtTime(endFreq, startTime + duration);
+    }
+
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(volume, startTime + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore disconnect errors on closed contexts
+      }
+    };
+
+    osc.start(startTime);
+    osc.stop(startTime + duration + 0.01);
+  } catch {
+    // Never let audio synthesis errors interrupt extension UI actions
   }
-
-  gain.gain.setValueAtTime(0.0001, startTime);
-  gain.gain.linearRampToValueAtTime(volume, startTime + 0.01);
-  gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
-
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-
-  osc.start(startTime);
-  osc.stop(startTime + duration + 0.01);
 }
 
 /**
@@ -59,7 +76,6 @@ export function playFeedChime(enabled = true): void {
   if (!ctx) return;
 
   const now = ctx.currentTime;
-  // Classic 2-note coin chime (B5 -> E6) with triangle harmonic
   scheduleTone(ctx, {
     type: 'square',
     startFreq: 987.77,

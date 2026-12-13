@@ -277,9 +277,11 @@ export function findDuplicateTabIds(
   for (const group of groups.values()) {
     if (group.length <= 1) continue;
 
-    // Keep the most recently active copy (currently active tab takes top priority)
+    // Keep the most important / most recently active copy
     const sorted = [...group].sort((a, b) => {
       if (a.active !== b.active) return a.active ? -1 : 1;
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+      if (Boolean(a.audible) !== Boolean(b.audible)) return a.audible ? -1 : 1;
       const aTime = resolveTabLastActive(a, tabLastActive, now);
       const bTime = resolveTabLastActive(b, tabLastActive, now);
       if (aTime !== bTime) return bTime - aTime;
@@ -431,6 +433,45 @@ function sanitizeCryoVault(raw: unknown): CryoVaultEntry[] {
   return entries;
 }
 
+function sanitizeTabLastActive(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const clean: Record<string, number> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+      clean[key] = value;
+    }
+  }
+  return clean;
+}
+
+async function queryAllTabsSafely(): Promise<chrome.tabs.Tab[]> {
+  try {
+    if (!chrome?.tabs?.query) return [];
+    return await chrome.tabs.query({});
+  } catch {
+    return [];
+  }
+}
+
+async function removeTabsSafely(tabIds: number[]): Promise<number[]> {
+  if (tabIds.length === 0) return [];
+  try {
+    await chrome.tabs.remove(tabIds);
+    return tabIds;
+  } catch {
+    // One or more tabs may have already closed; fall back to removing individually
+    const settled = await Promise.allSettled(
+      tabIds.map(async (id) => {
+        await chrome.tabs.remove(id);
+        return id;
+      }),
+    );
+    return settled
+      .filter((res): res is PromiseFulfilledResult<number> => res.status === 'fulfilled')
+      .map((res) => res.value);
+  }
+}
+
 // Serialize storage mutations within a single wake cycle to prevent lost updates
 // without storing any persistent pet state in memory.
 let mutationQueue: Promise<unknown> = Promise.resolve();
@@ -445,9 +486,16 @@ function enqueueMutation<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 export async function loadPetState(): Promise<PetState> {
-  const result = await chrome.storage.local.get(STORAGE_KEY);
-  const raw = result[STORAGE_KEY] as Partial<PetState> | undefined;
   const defaults = createDefaultPetState();
+  let raw: Partial<PetState> | undefined;
+
+  try {
+    if (!chrome?.storage?.local) return defaults;
+    const result = await chrome.storage.local.get(STORAGE_KEY);
+    raw = result?.[STORAGE_KEY] as Partial<PetState> | undefined;
+  } catch {
+    return defaults;
+  }
 
   if (!raw || typeof raw !== 'object') {
     return defaults;
@@ -465,8 +513,7 @@ export async function loadPetState(): Promise<PetState> {
         ? Math.max(0, Math.floor(raw.streakDays))
         : defaults.streakDays,
     lastStreakDate: typeof raw.lastStreakDate === 'string' ? raw.lastStreakDate : null,
-    tabLastActive:
-      raw.tabLastActive && typeof raw.tabLastActive === 'object' ? { ...raw.tabLastActive } : {},
+    tabLastActive: sanitizeTabLastActive(raw.tabLastActive),
     cornerOverlayEnabled:
       typeof raw.cornerOverlayEnabled === 'boolean'
         ? raw.cornerOverlayEnabled
@@ -490,24 +537,30 @@ export async function loadPetState(): Promise<PetState> {
 }
 
 export async function savePetState(state: PetState): Promise<void> {
-  await chrome.storage.local.set({ [STORAGE_KEY]: state });
+  try {
+    if (!chrome?.storage?.local) return;
+    await chrome.storage.local.set({ [STORAGE_KEY]: state });
+  } catch (err) {
+    console.warn('[Tab-Hoarder Tamagotchi] Failed to persist pet state:', err);
+  }
 }
 
 export async function updateActionBadge(tabCount: number, hp: number): Promise<void> {
+  if (!chrome?.action) return;
   const mood = computeMood(hp, tabCount);
-  const badgeText = tabCount > 999 ? '999+' : String(tabCount);
+  const badgeText = tabCount > 999 ? '999+' : String(Math.max(0, tabCount));
 
-  await Promise.all([
-    chrome.action.setBadgeText({ text: badgeText }),
-    chrome.action.setBadgeBackgroundColor({ color: MOOD_COLORS[mood] }),
-  ]);
+  try {
+    await Promise.all([
+      chrome.action.setBadgeText({ text: badgeText }),
+      chrome.action.setBadgeBackgroundColor({ color: MOOD_COLORS[mood] }),
+    ]);
 
-  if (typeof chrome.action.setBadgeTextColor === 'function') {
-    try {
+    if (typeof chrome.action.setBadgeTextColor === 'function') {
       await chrome.action.setBadgeTextColor({ color: '#ffffff' });
-    } catch {
-      // Ignore on browsers that do not support setBadgeTextColor
     }
+  } catch {
+    // Ignore transient action badge errors during browser shutdown or unsupported platforms
   }
 }
 
@@ -516,12 +569,15 @@ export async function syncTabsAndBadge(
 ): Promise<{ state: PetState; tabs: chrome.tabs.Tab[] }> {
   return enqueueMutation(async () => {
     const now = Date.now();
-    const [state, tabs] = await Promise.all([loadPetState(), chrome.tabs.query({})]);
+    const [state, rawTabs] = await Promise.all([loadPetState(), queryAllTabsSafely()]);
+    const tabs =
+      options.removedTabId !== undefined
+        ? rawTabs.filter((tab) => tab.id !== options.removedTabId)
+        : rawTabs;
 
     const nextTabLastActive: Record<string, number> = {};
     for (const tab of tabs) {
       if (tab.id === undefined) continue;
-      if (options.removedTabId !== undefined && tab.id === options.removedTabId) continue;
 
       const key = String(tab.id);
       if (options.touchedTabId === tab.id || tab.active) {
@@ -553,7 +609,7 @@ export async function syncTabsAndBadge(
 export async function runHealthTick(): Promise<PetState> {
   return enqueueMutation(async () => {
     const now = Date.now();
-    const [state, tabs] = await Promise.all([loadPetState(), chrome.tabs.query({})]);
+    const [state, tabs] = await Promise.all([loadPetState(), queryAllTabsSafely()]);
     const openTabCount = tabs.length;
 
     const { hpDelta, xpDelta } = getTickDeltas(openTabCount);
@@ -592,7 +648,7 @@ export async function runHealthTick(): Promise<PetState> {
 export async function purgeStaleTabs(): Promise<PurgeResult> {
   return enqueueMutation(async () => {
     const now = Date.now();
-    const [state, tabs] = await Promise.all([loadPetState(), chrome.tabs.query({})]);
+    const [state, tabs] = await Promise.all([loadPetState(), queryAllTabsSafely()]);
     const staleTabs = getStaleTabs(tabs, state.tabLastActive, now);
 
     if (staleTabs.length === 0) {
@@ -600,22 +656,34 @@ export async function purgeStaleTabs(): Promise<PurgeResult> {
     }
 
     // Archive into Cryo-Vault BEFORE closing tabs so users never lose links
-    const archivedEntries = staleTabs.map((tab, idx) => createVaultEntry(tab, now, idx));
-    const nextCryoVault = mergeCryoVault(state.cryoVault, archivedEntries);
-    await savePetState({ ...state, cryoVault: nextCryoVault });
+    const entryByTabId = new Map<number, CryoVaultEntry>();
+    const archivedEntries = staleTabs.map((tab, idx) => {
+      const entry = createVaultEntry(tab, now, idx);
+      entryByTabId.set(tab.id, entry);
+      return entry;
+    });
+    const preCloseCryoVault = mergeCryoVault(state.cryoVault, archivedEntries);
+    await savePetState({ ...state, cryoVault: preCloseCryoVault });
 
     const idsToClose = staleTabs.map((t) => t.id);
-    await chrome.tabs.remove(idsToClose);
+    const closedIds = await removeTabsSafely(idsToClose);
 
-    const remainingTabs = await chrome.tabs.query({});
-    const closedCount = idsToClose.length;
+    const closedIdSet = new Set(closedIds);
+    const closedEntries = staleTabs
+      .filter((tab) => closedIdSet.has(tab.id))
+      .map((tab) => entryByTabId.get(tab.id))
+      .filter((entry): entry is CryoVaultEntry => entry !== undefined);
+    const nextCryoVault = mergeCryoVault(state.cryoVault, closedEntries);
+
+    const remainingTabs = await queryAllTabsSafely();
+    const closedCount = closedIds.length;
     const rawHpGain = closedCount * HP_PER_PURGED_TAB;
     const nextHp = clampHp(state.hp + rawHpGain);
     const hpGained = nextHp - state.hp;
     const xpGained = closedCount * XP_PER_PURGED_TAB;
     const nextXp = state.xp + xpGained;
 
-    const closedSet = new Set(idsToClose.map(String));
+    const closedSet = new Set(closedIds.map(String));
     const nextTabLastActive: Record<string, number> = {};
     for (const tab of remainingTabs) {
       if (tab.id === undefined) continue;
@@ -654,11 +722,11 @@ export async function purgeStaleTabs(): Promise<PurgeResult> {
 export async function closeSingleStaleTab(tabId: number): Promise<PurgeResult> {
   return enqueueMutation(async () => {
     const now = Date.now();
-    const [state, tabs] = await Promise.all([loadPetState(), chrome.tabs.query({})]);
+    const [state, tabs] = await Promise.all([loadPetState(), queryAllTabsSafely()]);
     const targetTab = tabs.find((t) => t.id === tabId);
     const wasStale = targetTab ? isEligibleStaleTab(targetTab, state.tabLastActive, now) : false;
 
-    let nextCryoVault = state.cryoVault;
+    let preCloseCryoVault = state.cryoVault;
     if (targetTab && wasStale && targetTab.id !== undefined) {
       const lastActive = resolveTabLastActive(targetTab, state.tabLastActive, now);
       const staleInfo: StaleTabInfo = {
@@ -669,20 +737,24 @@ export async function closeSingleStaleTab(tabId: number): Promise<PurgeResult> {
         lastActive,
         ageMs: Math.max(0, now - lastActive),
       };
-      nextCryoVault = mergeCryoVault(state.cryoVault, [createVaultEntry(staleInfo, now, 0)]);
-      await savePetState({ ...state, cryoVault: nextCryoVault });
+      preCloseCryoVault = mergeCryoVault(state.cryoVault, [createVaultEntry(staleInfo, now, 0)]);
+      await savePetState({ ...state, cryoVault: preCloseCryoVault });
     }
 
+    let removed = false;
     try {
       await chrome.tabs.remove(tabId);
+      removed = true;
     } catch {
       // Tab may already have been closed
     }
 
-    const remainingTabs = await chrome.tabs.query({});
-    const nextHp = wasStale ? clampHp(state.hp + HP_PER_PURGED_TAB) : state.hp;
+    const remainingTabs = await queryAllTabsSafely();
+    const earnedReward = removed && wasStale;
+    const nextCryoVault = earnedReward ? preCloseCryoVault : state.cryoVault;
+    const nextHp = earnedReward ? clampHp(state.hp + HP_PER_PURGED_TAB) : state.hp;
     const hpGained = nextHp - state.hp;
-    const xpGained = wasStale ? XP_PER_PURGED_TAB : 0;
+    const xpGained = earnedReward ? XP_PER_PURGED_TAB : 0;
     const nextXp = state.xp + xpGained;
 
     const nextTabLastActive: Record<string, number> = {};
@@ -710,7 +782,7 @@ export async function closeSingleStaleTab(tabId: number): Promise<PurgeResult> {
     await updateActionBadge(remainingTabs.length, nextState.hp);
 
     return {
-      closedCount: targetTab ? 1 : 0,
+      closedCount: removed ? 1 : 0,
       hpGained,
       xpGained,
       state: nextState,
@@ -726,11 +798,12 @@ export async function reviveVaultTab(selector: {
     const now = Date.now();
     const state = await loadPetState();
 
-    const index = state.cryoVault.findIndex((entry) => {
-      if (selector.id && entry.id === selector.id) return true;
-      if (!selector.id && selector.url && entry.url === selector.url) return true;
-      return false;
-    });
+    let index = selector.id
+      ? state.cryoVault.findIndex((entry) => entry.id === selector.id)
+      : -1;
+    if (index === -1 && selector.url) {
+      index = state.cryoVault.findIndex((entry) => entry.url === selector.url);
+    }
 
     if (index === -1) {
       return { revived: false, state };
@@ -740,14 +813,18 @@ export async function reviveVaultTab(selector: {
     if (!entry) {
       return { revived: false, state };
     }
-    await chrome.tabs.create({ url: entry.url, active: false });
+    try {
+      await chrome.tabs.create({ url: entry.url, active: false });
+    } catch {
+      return { revived: false, state };
+    }
 
     const nextCryoVault = [
       ...state.cryoVault.slice(0, index),
       ...state.cryoVault.slice(index + 1),
     ];
 
-    const tabs = await chrome.tabs.query({});
+    const tabs = await queryAllTabsSafely();
     const nextTabLastActive: Record<string, number> = {};
     for (const tab of tabs) {
       if (tab.id === undefined) continue;
@@ -778,7 +855,7 @@ export async function reviveVaultTab(selector: {
 export async function zapDuplicateTabs(): Promise<ZapResult> {
   return enqueueMutation(async () => {
     const now = Date.now();
-    const [state, tabs] = await Promise.all([loadPetState(), chrome.tabs.query({})]);
+    const [state, tabs] = await Promise.all([loadPetState(), queryAllTabsSafely()]);
     const duplicateIds = findDuplicateTabIds(tabs, state.tabLastActive, now);
 
     if (duplicateIds.length === 0) {
@@ -790,17 +867,17 @@ export async function zapDuplicateTabs(): Promise<ZapResult> {
       return { zappedCount: 0, hpGained: 0, xpGained: 0, state };
     }
 
-    await chrome.tabs.remove(duplicateIds);
+    const zappedIds = await removeTabsSafely(duplicateIds);
 
-    const remainingTabs = await chrome.tabs.query({});
-    const zappedCount = duplicateIds.length;
+    const remainingTabs = await queryAllTabsSafely();
+    const zappedCount = zappedIds.length;
     const rawHpGain = zappedCount * HP_PER_ZAPPED_DUPLICATE;
     const nextHp = clampHp(state.hp + rawHpGain);
     const hpGained = nextHp - state.hp;
     const xpGained = zappedCount * XP_PER_ZAPPED_DUPLICATE;
     const nextXp = state.xp + xpGained;
 
-    const closedSet = new Set(duplicateIds.map(String));
+    const closedSet = new Set(zappedIds.map(String));
     const nextTabLastActive: Record<string, number> = {};
     for (const tab of remainingTabs) {
       if (tab.id === undefined) continue;
@@ -872,10 +949,15 @@ export async function setSoundEnabled(enabled: boolean): Promise<PetState> {
 }
 
 export async function ensureHealthAlarm(): Promise<void> {
-  const existing = await chrome.alarms.get(ALARM_NAME);
-  if (!existing) {
-    await chrome.alarms.create(ALARM_NAME, {
-      periodInMinutes: TICK_PERIOD_MINUTES,
-    });
+  try {
+    if (!chrome?.alarms) return;
+    const existing = await chrome.alarms.get(ALARM_NAME);
+    if (!existing) {
+      await chrome.alarms.create(ALARM_NAME, {
+        periodInMinutes: TICK_PERIOD_MINUTES,
+      });
+    }
+  } catch (err) {
+    console.warn('[Tab-Hoarder Tamagotchi] Failed to schedule health alarm:', err);
   }
 }

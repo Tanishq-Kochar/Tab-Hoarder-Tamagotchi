@@ -117,22 +117,26 @@ export default function App() {
   }, []);
 
   const refreshView = useCallback(async (shouldSync = false) => {
-    const now = Date.now();
-    let state: PetState;
-    let tabs: chrome.tabs.Tab[];
+    try {
+      const now = Date.now();
+      let state: PetState;
+      let tabs: chrome.tabs.Tab[];
 
-    if (shouldSync) {
-      const synced = await syncTabsAndBadge();
-      state = synced.state;
-      tabs = synced.tabs;
-    } else {
-      [state, tabs] = await Promise.all([loadPetState(), chrome.tabs.query({})]);
+      if (shouldSync) {
+        const synced = await syncTabsAndBadge();
+        state = synced.state;
+        tabs = synced.tabs;
+      } else {
+        [state, tabs] = await Promise.all([loadPetState(), chrome.tabs.query({})]);
+      }
+
+      setPetState(state);
+      setTabCount(tabs.length);
+      setStaleTabs(getStaleTabs(tabs, state.tabLastActive, now));
+      setOldestTab(getOldestUntouchedTab(tabs, state.tabLastActive, now));
+    } catch {
+      // Keep last known UI state if Chrome APIs transiently fail
     }
-
-    setPetState(state);
-    setTabCount(tabs.length);
-    setStaleTabs(getStaleTabs(tabs, state.tabLastActive, now));
-    setOldestTab(getOldestUntouchedTab(tabs, state.tabLastActive, now));
   }, []);
 
   useEffect(() => {
@@ -191,6 +195,8 @@ export default function App() {
           );
         }
       }
+    } catch {
+      showToast('Could not purge tabs right now. Try again!');
     } finally {
       setIsPurging(false);
     }
@@ -224,6 +230,8 @@ export default function App() {
           `Zapped ${result.zappedCount} duplicate${result.zappedCount === 1 ? '' : 's'}! +${result.hpGained} HP, +${result.xpGained} XP`,
         );
       }
+    } catch {
+      showToast('Could not zap duplicates right now. Try again!');
     } finally {
       setIsZapping(false);
     }
@@ -246,23 +254,33 @@ export default function App() {
   };
 
   const handleReviveVaultTab = async (entry: CryoVaultEntry) => {
-    const response = await sendRuntimeMessage<{ ok: boolean; result?: ReviveResult }>({
-      type: 'REVIVE_VAULT_TAB',
-      id: entry.id,
-      url: entry.url,
-    });
-    await refreshView(false);
-    if (response?.ok && response.result?.revived) {
-      showToast(`Revived "${entry.title.slice(0, 24)}" in background tab!`);
+    try {
+      const response = await sendRuntimeMessage<{ ok: boolean; result?: ReviveResult }>({
+        type: 'REVIVE_VAULT_TAB',
+        id: entry.id,
+        url: entry.url,
+      });
+      await refreshView(false);
+      if (response?.ok && response.result?.revived) {
+        showToast(`Revived "${entry.title.slice(0, 24)}" in background tab!`);
+      } else {
+        showToast('Could not reopen that archived tab URL.');
+      }
+    } catch {
+      showToast('Could not revive tab right now.');
     }
   };
 
   const handleClearVault = async () => {
-    await sendRuntimeMessage<{ ok: boolean; state?: PetState }>({
-      type: 'CLEAR_VAULT',
-    });
-    await refreshView(false);
-    showToast('Cryo-Vault cleared.');
+    try {
+      await sendRuntimeMessage<{ ok: boolean; state?: PetState }>({
+        type: 'CLEAR_VAULT',
+      });
+      await refreshView(false);
+      showToast('Cryo-Vault cleared.');
+    } catch {
+      showToast('Could not clear Cryo-Vault.');
+    }
   };
 
   const handleExportMarkdown = () => {
