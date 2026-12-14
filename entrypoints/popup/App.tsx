@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { PetSprite } from '../../components/PetSprite';
+import { PetSprite, type FeedBurstEvent } from '../../components/PetSprite';
 import {
   MOOD_COLORS,
   MOOD_LABELS,
@@ -19,6 +19,7 @@ import {
   setSoundEnabled,
   syncTabsAndBadge,
   type CryoVaultEntry,
+  type GroupByDomainResult,
   type PetState,
   type ReviveResult,
   type StaleTabInfo,
@@ -102,8 +103,23 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [isPurging, setIsPurging] = useState(false);
   const [isZapping, setIsZapping] = useState(false);
+  const [isTidying, setIsTidying] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
+  const [feedBurst, setFeedBurst] = useState<FeedBurstEvent | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const burstTimerRef = useRef<number | null>(null);
+
+  const triggerFeedBurst = useCallback((hpGained: number, xpGained: number) => {
+    const label = hpGained > 0 ? `+${hpGained} HP` : `+${xpGained} XP`;
+    setFeedBurst({ id: Date.now() + Math.random(), label });
+    if (burstTimerRef.current !== null) {
+      window.clearTimeout(burstTimerRef.current);
+    }
+    burstTimerRef.current = window.setTimeout(() => {
+      setFeedBurst(null);
+      burstTimerRef.current = null;
+    }, 1150);
+  }, []);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -168,6 +184,9 @@ export default function App() {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
+      if (burstTimerRef.current !== null) {
+        window.clearTimeout(burstTimerRef.current);
+      }
     };
   }, [refreshView]);
 
@@ -182,6 +201,7 @@ export default function App() {
       if (result.closedCount === 0) {
         showToast('No 48h+ stale tabs to purge right now!');
       } else {
+        triggerFeedBurst(result.hpGained, result.xpGained);
         const nextStage = computeEvolutionStage(result.state.xp);
         if (nextStage !== prevStage) {
           playEvolutionFanfare(result.state.soundEnabled);
@@ -219,6 +239,7 @@ export default function App() {
       }
 
       const nextStage = computeEvolutionStage(result.state.xp);
+      triggerFeedBurst(result.hpGained, result.xpGained);
       playLaserZap(result.state.soundEnabled);
       if (nextStage !== prevStage) {
         window.setTimeout(() => playEvolutionFanfare(result.state.soundEnabled), 180);
@@ -237,11 +258,48 @@ export default function App() {
     }
   };
 
+  const handleTidyByDomain = async () => {
+    if (isTidying) return;
+    setIsTidying(true);
+    try {
+      const prevStage = computeEvolutionStage(petState.xp);
+      const response = await sendRuntimeMessage<{ ok: boolean; result?: GroupByDomainResult }>({
+        type: 'GROUP_TABS_BY_DOMAIN',
+      });
+      await refreshView(false);
+
+      const result = response?.result;
+      if (!response?.ok || !result || result.groupsCreated === 0) {
+        showToast('No domains with 2+ unpinned tabs to group.');
+        return;
+      }
+
+      triggerFeedBurst(result.hpGained, result.xpGained);
+      const nextStage = computeEvolutionStage(result.state.xp);
+      if (nextStage !== prevStage) {
+        playEvolutionFanfare(result.state.soundEnabled);
+        showToast(
+          `Grouped ${result.tabsGrouped} tabs & evolved into ${nextStage}! (+${result.hpGained} HP, +${result.xpGained} XP)`,
+        );
+      } else {
+        playFeedChime(result.state.soundEnabled);
+        showToast(
+          `Grouped ${result.tabsGrouped} tabs into ${result.groupsCreated} domain${result.groupsCreated === 1 ? '' : 's'}! +${result.hpGained} HP, +${result.xpGained} XP`,
+        );
+      }
+    } catch {
+      showToast('Could not group tabs by domain right now.');
+    } finally {
+      setIsTidying(false);
+    }
+  };
+
   const handleCloseSingle = async (tab: StaleTabInfo) => {
     const prevStage = computeEvolutionStage(petState.xp);
     const result = await closeSingleStaleTab(tab.id);
     await refreshView(false);
     if (result.xpGained > 0) {
+      triggerFeedBurst(result.hpGained, result.xpGained);
       const nextStage = computeEvolutionStage(result.state.xp);
       if (nextStage !== prevStage) {
         playEvolutionFanfare(result.state.soundEnabled);
@@ -392,6 +450,7 @@ export default function App() {
           oldestTabAge={oldestTab ? formatTabAge(oldestTab.ageMs) : null}
           size={104}
           showSpeechBubble
+          feedBurst={feedBurst}
         />
       </section>
 
@@ -462,18 +521,28 @@ export default function App() {
         </button>
       )}
 
-      <button
-        type="button"
-        className="purge-btn"
-        onClick={() => void handlePurgeAll()}
-        disabled={isPurging || staleTabs.length === 0}
-      >
-        {isPurging
-          ? 'Purging...'
-          : staleTabs.length > 0
-            ? `Purge Stale Tabs & Feed (${staleTabs.length})`
-            : 'Purge Stale Tabs & Feed (0)'}
-      </button>
+      <div className="primary-actions-row">
+        <button
+          type="button"
+          className="purge-btn"
+          onClick={() => void handlePurgeAll()}
+          disabled={isPurging || staleTabs.length === 0}
+        >
+          {isPurging
+            ? 'Purging...'
+            : `Purge Stale Tabs & Feed (${staleTabs.length})`}
+        </button>
+
+        <button
+          type="button"
+          className="tidy-btn"
+          onClick={() => void handleTidyByDomain()}
+          disabled={isTidying}
+          title="Group unpinned tabs in this window with 2+ tabs per domain (+5 HP, +10 XP)"
+        >
+          {isTidying ? 'Tidying...' : 'Tidy by Domain'}
+        </button>
+      </div>
 
       <section className="vault-panel">
         <button

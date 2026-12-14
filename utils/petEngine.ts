@@ -55,6 +55,15 @@ export interface ReviveResult {
   state: PetState;
 }
 
+export interface GroupByDomainResult {
+  groupsCreated: number;
+  tabsGrouped: number;
+  domains: string[];
+  hpGained: number;
+  xpGained: number;
+  state: PetState;
+}
+
 export interface EvolutionProgress {
   stage: EvolutionStage;
   nextStage: EvolutionStage | null;
@@ -73,6 +82,8 @@ export const HP_PER_PURGED_TAB = 5;
 export const XP_PER_PURGED_TAB = 15;
 export const HP_PER_ZAPPED_DUPLICATE = 3;
 export const XP_PER_ZAPPED_DUPLICATE = 10;
+export const HP_FOR_DOMAIN_TIDY = 5;
+export const XP_FOR_DOMAIN_TIDY = 10;
 export const CRYO_VAULT_MAX_ENTRIES = 100;
 export const OVERLAY_HP_THRESHOLD = 40;
 
@@ -905,6 +916,170 @@ export async function zapDuplicateTabs(): Promise<ZapResult> {
 
     return {
       zappedCount,
+      hpGained,
+      xpGained,
+      state: nextState,
+    };
+  });
+}
+
+type TabGroupColor = NonNullable<chrome.tabGroups.UpdateProperties['color']>;
+
+const TAB_GROUP_COLORS: TabGroupColor[] = [
+  'blue',
+  'cyan',
+  'green',
+  'yellow',
+  'orange',
+  'pink',
+  'purple',
+  'red',
+];
+
+const TWO_PART_TLDS = new Set([
+  'co.uk',
+  'org.uk',
+  'ac.uk',
+  'com.au',
+  'co.in',
+  'co.jp',
+  'com.br',
+  'com.cn',
+  'co.nz',
+]);
+
+export function extractRootDomain(rawUrl?: string): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (!host) return null;
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host === 'localhost') {
+      return host;
+    }
+    const parts = host.split('.');
+    if (parts.length <= 2) return host;
+    const lastTwo = parts.slice(-2).join('.');
+    if (TWO_PART_TLDS.has(lastTwo) && parts.length >= 3) {
+      return parts.slice(-3).join('.');
+    }
+    return lastTwo;
+  } catch {
+    return null;
+  }
+}
+
+function pickGroupColor(domain: string): TabGroupColor {
+  let hash = 0;
+  for (let i = 0; i < domain.length; i++) {
+    hash = (hash * 31 + domain.charCodeAt(i)) | 0;
+  }
+  const index = Math.abs(hash) % TAB_GROUP_COLORS.length;
+  return TAB_GROUP_COLORS[index] ?? 'blue';
+}
+
+export async function groupTabsByDomain(): Promise<GroupByDomainResult> {
+  return enqueueMutation(async () => {
+    const now = Date.now();
+    const state = await loadPetState();
+
+    let windowTabs: chrome.tabs.Tab[] = [];
+    try {
+      if (chrome?.tabs?.query) {
+        windowTabs = await chrome.tabs.query({ currentWindow: true, pinned: false });
+      }
+    } catch {
+      windowTabs = [];
+    }
+
+    const domainBuckets = new Map<string, number[]>();
+    for (const tab of windowTabs) {
+      if (tab.id === undefined || tab.pinned) continue;
+      const domain = extractRootDomain(tab.url);
+      if (!domain) continue;
+      const bucket = domainBuckets.get(domain);
+      if (bucket) {
+        bucket.push(tab.id);
+      } else {
+        domainBuckets.set(domain, [tab.id]);
+      }
+    }
+
+    let groupsCreated = 0;
+    let tabsGrouped = 0;
+    const domains: string[] = [];
+
+    for (const [domain, tabIds] of domainBuckets.entries()) {
+      if (tabIds.length < 2) continue;
+      const firstId = tabIds[0];
+      if (firstId === undefined) continue;
+      const groupTuple: [number, ...number[]] = [firstId, ...tabIds.slice(1)];
+
+      try {
+        if (typeof chrome?.tabs?.group !== 'function') break;
+        const groupId = await chrome.tabs.group({ tabIds: groupTuple });
+        if (typeof chrome?.tabGroups?.update === 'function') {
+          await chrome.tabGroups.update(groupId, {
+            title: domain,
+            color: pickGroupColor(domain),
+          });
+        }
+        groupsCreated += 1;
+        tabsGrouped += tabIds.length;
+        domains.push(domain);
+      } catch {
+        // Skip domain if any tab closed or cannot be grouped
+      }
+    }
+
+    if (groupsCreated === 0) {
+      return {
+        groupsCreated: 0,
+        tabsGrouped: 0,
+        domains: [],
+        hpGained: 0,
+        xpGained: 0,
+        state,
+      };
+    }
+
+    const allTabs = await queryAllTabsSafely();
+    const nextHp = clampHp(state.hp + HP_FOR_DOMAIN_TIDY);
+    const hpGained = nextHp - state.hp;
+    const xpGained = XP_FOR_DOMAIN_TIDY;
+    const nextXp = state.xp + xpGained;
+
+    const nextTabLastActive: Record<string, number> = {};
+    for (const tab of allTabs) {
+      if (tab.id === undefined) continue;
+      nextTabLastActive[String(tab.id)] = tab.active
+        ? now
+        : resolveTabLastActive(tab, state.tabLastActive, now);
+    }
+
+    const streak = updateStreakForTabCount(state, allTabs.length, now);
+    const duplicateCount = countDuplicateTabs(allTabs, nextTabLastActive, now);
+
+    const nextState: PetState = {
+      ...state,
+      hp: nextHp,
+      xp: nextXp,
+      ...streak,
+      tabLastActive: nextTabLastActive,
+      lastKnownTabCount: allTabs.length,
+      duplicateCount,
+    };
+
+    await savePetState(nextState);
+    await updateActionBadge(allTabs.length, nextState.hp);
+
+    return {
+      groupsCreated,
+      tabsGrouped,
+      domains,
       hpGained,
       xpGained,
       state: nextState,

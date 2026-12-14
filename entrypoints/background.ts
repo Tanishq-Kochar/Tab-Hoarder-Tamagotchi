@@ -2,6 +2,7 @@ import {
   ALARM_NAME,
   clearCryoVault,
   ensureHealthAlarm,
+  groupTabsByDomain,
   loadPetState,
   purgeStaleTabs,
   reviveVaultTab,
@@ -88,6 +89,13 @@ export default defineBackground(() => {
 
     if (message.type === 'ZAP_DUPLICATES') {
       void zapDuplicateTabs()
+        .then((result) => respondSafely({ ok: true, result }))
+        .catch((err) => respondSafely({ ok: false, error: String(err) }));
+      return true;
+    }
+
+    if (message.type === 'GROUP_TABS_BY_DOMAIN') {
+      void groupTabsByDomain()
         .then((result) => respondSafely({ ok: true, result }))
         .catch((err) => respondSafely({ ok: false, error: String(err) }));
       return true;

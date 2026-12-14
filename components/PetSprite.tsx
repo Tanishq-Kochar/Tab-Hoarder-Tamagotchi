@@ -1,6 +1,11 @@
 import React from 'react';
 import type { EvolutionStage, PetMood } from '../utils/petEngine';
 
+export interface FeedBurstEvent {
+  id: number;
+  label: string;
+}
+
 export interface PetSpriteProps {
   stage: EvolutionStage;
   mood: PetMood;
@@ -10,6 +15,7 @@ export interface PetSpriteProps {
   oldestTabAge?: string | null;
   size?: number;
   showSpeechBubble?: boolean;
+  feedBurst?: FeedBurstEvent | null;
 }
 
 function truncateTitle(title: string, maxLen = 28): string {
@@ -90,6 +96,26 @@ const SPRITE_KEYFRAMES = `
     0%, 100% { transform: translateX(-1px); }
     50% { transform: translateX(1px); }
   }
+  @keyframes tht-burst-up {
+    0% { opacity: 0; transform: translate(-50%, 6px) scale(0.8); }
+    18% { opacity: 1; transform: translate(-50%, -4px) scale(1.08); }
+    100% { opacity: 0; transform: translate(-50%, -32px) scale(1); }
+  }
+  @keyframes tht-heart-left {
+    0% { opacity: 0; transform: translate(0, 6px) scale(0.7); }
+    20% { opacity: 1; transform: translate(-12px, -4px) scale(1.1); }
+    100% { opacity: 0; transform: translate(-24px, -28px) scale(0.9); }
+  }
+  @keyframes tht-heart-right {
+    0% { opacity: 0; transform: translate(0, 6px) scale(0.7); }
+    20% { opacity: 1; transform: translate(12px, -6px) scale(1.1); }
+    100% { opacity: 0; transform: translate(24px, -30px) scale(0.9); }
+  }
+  @keyframes tht-heart-mid {
+    0% { opacity: 0; transform: translate(0, 8px) scale(0.75); }
+    22% { opacity: 1; transform: translate(2px, -8px) scale(1.15); }
+    100% { opacity: 0; transform: translate(-3px, -36px) scale(0.9); }
+  }
   .tht-anim-happy { animation: tht-bounce 1.2s steps(4, end) infinite; }
   .tht-anim-sweating { animation: tht-sweat-body 0.8s steps(2, end) infinite; }
   .tht-anim-sick { animation: tht-wobble 1.6s steps(4, end) infinite; transform-origin: center bottom; }
@@ -97,7 +123,34 @@ const SPRITE_KEYFRAMES = `
   .tht-sweat-drop { animation: tht-drop 1s steps(3, end) infinite; }
   .tht-sparkle { animation: tht-twinkle 1.1s steps(2, end) infinite; transform-origin: center; }
   .tht-dizzy-stars { animation: tht-orbit 0.6s steps(2, end) infinite; }
+  .tht-burst-label { animation: tht-burst-up 1.05s ease-out forwards; }
+  .tht-heart-1 { animation: tht-heart-left 0.95s ease-out forwards; }
+  .tht-heart-2 { animation: tht-heart-mid 1.05s ease-out 0.06s forwards; opacity: 0; }
+  .tht-heart-3 { animation: tht-heart-right 0.95s ease-out 0.12s forwards; opacity: 0; }
 `;
+
+function PixelHeartIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 9 8"
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+    >
+      <rect x="1" y="0" width="2" height="1" fill="#f43f5e" />
+      <rect x="6" y="0" width="2" height="1" fill="#f43f5e" />
+      <rect x="0" y="1" width="4" height="2" fill="#f43f5e" />
+      <rect x="5" y="1" width="4" height="2" fill="#f43f5e" />
+      <rect x="1" y="1" width="1" height="1" fill="#fda4af" />
+      <rect x="0" y="3" width="9" height="1" fill="#f43f5e" />
+      <rect x="1" y="4" width="7" height="1" fill="#e11d48" />
+      <rect x="2" y="5" width="5" height="1" fill="#e11d48" />
+      <rect x="3" y="6" width="3" height="1" fill="#be123c" />
+      <rect x="4" y="7" width="1" height="1" fill="#be123c" />
+    </svg>
+  );
+}
 
 function PixelEyes({ mood, y }: { mood: PetMood; y: number }) {
   if (mood === 'critical') {
@@ -348,6 +401,7 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
   oldestTabAge,
   size = 112,
   showSpeechBubble = true,
+  feedBurst = null,
 }) => {
   const animClass = `tht-anim-${mood}`;
   const speech = buildSpeechLine(mood, tabCount, oldestTabTitle, oldestTabAge);
@@ -424,28 +478,88 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
       )}
 
       <div
-        className={animClass}
         style={{
+          position: 'relative',
           width: `${size}px`,
           height: `${size}px`,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
         }}
-        role="img"
-        aria-label={`${stage} pet feeling ${mood} with ${hp} HP`}
       >
-        <svg
-          width={size}
-          height={size}
-          viewBox="0 0 22 22"
-          shapeRendering="crispEdges"
-          xmlns="http://www.w3.org/2000/svg"
+        {feedBurst && (
+          <div
+            key={feedBurst.id}
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              zIndex: 4,
+              overflow: 'visible',
+            }}
+          >
+            <span
+              className="tht-burst-label"
+              style={{
+                position: 'absolute',
+                top: '4px',
+                left: '50%',
+                whiteSpace: 'nowrap',
+                fontSize: '12px',
+                fontWeight: 900,
+                fontFamily: '"Courier New", Courier, monospace',
+                color: '#4ade80',
+                textShadow: '0 2px 0 #052e16, 0 0 8px rgba(74, 222, 128, 0.75)',
+              }}
+            >
+              {feedBurst.label}
+            </span>
+            <span
+              className="tht-heart-1"
+              style={{ position: 'absolute', top: '16px', left: '26%' }}
+            >
+              <PixelHeartIcon size={13} />
+            </span>
+            <span
+              className="tht-heart-2"
+              style={{ position: 'absolute', top: '10px', left: '46%' }}
+            >
+              <PixelHeartIcon size={15} />
+            </span>
+            <span
+              className="tht-heart-3"
+              style={{ position: 'absolute', top: '16px', right: '24%' }}
+            >
+              <PixelHeartIcon size={13} />
+            </span>
+          </div>
+        )}
+
+        <div
+          className={animClass}
+          style={{
+            width: `${size}px`,
+            height: `${size}px`,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+          role="img"
+          aria-label={`${stage} pet feeling ${mood} with ${hp} HP`}
         >
-          {stage === 'Pixel Egg' && <PixelEggSprite mood={mood} />}
-          {stage === 'Sproutling' && <SproutlingSprite mood={mood} />}
-          {stage === 'Tab Dragon' && <TabDragonSprite mood={mood} />}
-        </svg>
+          <svg
+            width={size}
+            height={size}
+            viewBox="0 0 22 22"
+            shapeRendering="crispEdges"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            {stage === 'Pixel Egg' && <PixelEggSprite mood={mood} />}
+            {stage === 'Sproutling' && <SproutlingSprite mood={mood} />}
+            {stage === 'Tab Dragon' && <TabDragonSprite mood={mood} />}
+          </svg>
+        </div>
       </div>
     </div>
   );

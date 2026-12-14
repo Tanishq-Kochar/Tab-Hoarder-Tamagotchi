@@ -7,7 +7,7 @@ export default defineConfig({
     short_name: 'Tabby',
     description:
       'Keep your Chrome tabs tidy to keep Tabby healthy, happy, and evolving from Pixel Egg to Tab Dragon.',
-    permissions: ['tabs', 'storage', 'alarms'],
+    permissions: ['tabs', 'tabGroups', 'storage', 'alarms'],
     action: {
       default_title: 'Tab-Hoarder Tamagotchi',
     },
