@@ -2,6 +2,10 @@ type AudioContextCtor = typeof AudioContext;
 
 let sharedCtx: AudioContext | null = null;
 
+/**
+ * Lazily creates or resumes a shared Web Audio `AudioContext`, returning `null`
+ * if audio APIs are unavailable or blocked.
+ */
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
 
@@ -22,6 +26,10 @@ function getAudioContext(): AudioContext | null {
   }
 }
 
+/**
+ * Schedules a single oscillator tone with an attack/decay gain envelope and
+ * automatic node disconnection on completion.
+ */
 function scheduleTone(
   ctx: AudioContext,
   options: {
@@ -35,6 +43,7 @@ function scheduleTone(
 ): void {
   try {
     const { type, startFreq, endFreq, startTime, duration, volume = 0.08 } = options;
+    if (duration <= 0 || startFreq <= 0) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 

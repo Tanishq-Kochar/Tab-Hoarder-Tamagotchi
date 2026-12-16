@@ -12,12 +12,19 @@ import {
   zapDuplicateTabs,
 } from '../utils/petEngine';
 
+/**
+ * Executes an async background task and logs any rejection without crashing the service worker.
+ */
 function safeRun(context: string, task: () => Promise<unknown>): void {
   void task().catch((err) => {
     console.warn(`[Tab-Hoarder Tamagotchi] ${context} failed:`, err);
   });
 }
 
+/**
+ * MV3 background service worker entrypoint. Registers all Chrome lifecycle,
+ * alarm, tab, and runtime message listeners synchronously at startup.
+ */
 export default defineBackground(() => {
   chrome.runtime.onInstalled.addListener(() => {
     safeRun('onInstalled', async () => {

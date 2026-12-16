@@ -118,31 +118,41 @@ export function createDefaultPetState(now = Date.now()): PetState {
   };
 }
 
+/**
+ * Clamps and rounds HP into the inclusive `[0, 100]` range, defaulting non-finite values to `0`.
+ */
 export function clampHp(hp: number): number {
+  if (!Number.isFinite(hp)) return 0;
   return Math.max(0, Math.min(100, Math.round(hp)));
 }
 
+/**
+ * Derives Tabby's current mood from HP and open tab count thresholds.
+ */
 export function computeMood(hp: number, openTabCount: number): PetMood {
-  if (hp <= 20 || openTabCount > 40) {
+  const safeHp = Number.isFinite(hp) ? hp : 0;
+  const safeCount = Number.isFinite(openTabCount) ? openTabCount : 0;
+  if (safeHp <= 20 || safeCount > 40) {
     return 'critical';
   }
-  if (hp <= 45 || openTabCount >= 26) {
+  if (safeHp <= 45 || safeCount >= 26) {
     return 'sick';
   }
-  if (hp <= 75 || openTabCount >= 11) {
+  if (safeHp <= 75 || safeCount >= 11) {
     return 'sweating';
   }
   return 'happy';
 }
 
 export function computeEvolutionStage(xp: number): EvolutionStage {
-  if (xp >= 500) return 'Tab Dragon';
-  if (xp >= 100) return 'Sproutling';
+  const safeXp = Number.isFinite(xp) ? xp : 0;
+  if (safeXp >= 500) return 'Tab Dragon';
+  if (safeXp >= 100) return 'Sproutling';
   return 'Pixel Egg';
 }
 
 export function computeEvolutionProgress(xp: number): EvolutionProgress {
-  const safeXp = Math.max(0, Math.floor(xp));
+  const safeXp = Number.isFinite(xp) ? Math.max(0, Math.floor(xp)) : 0;
   if (safeXp >= 500) {
     return {
       stage: 'Tab Dragon',
@@ -235,7 +245,8 @@ export function getTickDeltas(openTabCount: number): { hpDelta: number; xpDelta:
 }
 
 export function formatTabAge(ageMs: number): string {
-  const totalMinutes = Math.max(0, Math.floor(ageMs / (60 * 1000)));
+  const safeAgeMs = Number.isFinite(ageMs) ? ageMs : 0;
+  const totalMinutes = Math.max(0, Math.floor(safeAgeMs / (60 * 1000)));
   const totalHours = Math.floor(totalMinutes / 60);
   if (totalHours < 1) {
     return `${totalMinutes}m`;
@@ -465,7 +476,7 @@ async function queryAllTabsSafely(): Promise<chrome.tabs.Tab[]> {
 }
 
 async function removeTabsSafely(tabIds: number[]): Promise<number[]> {
-  if (tabIds.length === 0) return [];
+  if (tabIds.length === 0 || !chrome?.tabs?.remove) return [];
   try {
     await chrome.tabs.remove(tabIds);
     return tabIds;
@@ -496,6 +507,10 @@ function enqueueMutation<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
+/**
+ * Loads and sanitizes persisted `PetState` from `chrome.storage.local`,
+ * falling back to `createDefaultPetState()` when missing or invalid.
+ */
 export async function loadPetState(): Promise<PetState> {
   const defaults = createDefaultPetState();
   let raw: Partial<PetState> | undefined;
@@ -547,6 +562,9 @@ export async function loadPetState(): Promise<PetState> {
   };
 }
 
+/**
+ * Persists `PetState` to `chrome.storage.local` with non-fatal error logging.
+ */
 export async function savePetState(state: PetState): Promise<void> {
   try {
     if (!chrome?.storage?.local) return;
@@ -556,6 +574,9 @@ export async function savePetState(state: PetState): Promise<void> {
   }
 }
 
+/**
+ * Updates the Chrome toolbar action badge with the current tab count and mood color.
+ */
 export async function updateActionBadge(tabCount: number, hp: number): Promise<void> {
   if (!chrome?.action) return;
   const mood = computeMood(hp, tabCount);
@@ -575,6 +596,10 @@ export async function updateActionBadge(tabCount: number, hp: number): Promise<v
   }
 }
 
+/**
+ * Reconciles open tabs, activity timestamps, duplicate counts, low-tab streaks,
+ * and the toolbar badge inside the serialized mutation queue.
+ */
 export async function syncTabsAndBadge(
   options: { touchedTabId?: number; removedTabId?: number } = {},
 ): Promise<{ state: PetState; tabs: chrome.tabs.Tab[] }> {
@@ -617,6 +642,9 @@ export async function syncTabsAndBadge(
   });
 }
 
+/**
+ * Runs a scheduled 15-minute health tick, applying HP/XP deltas based on open tab count.
+ */
 export async function runHealthTick(): Promise<PetState> {
   return enqueueMutation(async () => {
     const now = Date.now();
@@ -656,6 +684,10 @@ export async function runHealthTick(): Promise<PetState> {
   });
 }
 
+/**
+ * Archives all 48h+ untouched eligible tabs into the Cryo-Vault before closing them,
+ * rewarding HP and XP for each tab confirmed closed.
+ */
 export async function purgeStaleTabs(): Promise<PurgeResult> {
   return enqueueMutation(async () => {
     const now = Date.now();
@@ -730,6 +762,9 @@ export async function purgeStaleTabs(): Promise<PurgeResult> {
   });
 }
 
+/**
+ * Archives (when eligible) and closes a single stale tab, updating pet state and badge.
+ */
 export async function closeSingleStaleTab(tabId: number): Promise<PurgeResult> {
   return enqueueMutation(async () => {
     const now = Date.now();
@@ -754,8 +789,10 @@ export async function closeSingleStaleTab(tabId: number): Promise<PurgeResult> {
 
     let removed = false;
     try {
-      await chrome.tabs.remove(tabId);
-      removed = true;
+      if (chrome?.tabs?.remove) {
+        await chrome.tabs.remove(tabId);
+        removed = true;
+      }
     } catch {
       // Tab may already have been closed
     }
@@ -801,6 +838,9 @@ export async function closeSingleStaleTab(tabId: number): Promise<PurgeResult> {
   });
 }
 
+/**
+ * Reopens an archived Cryo-Vault entry in a background tab and removes it from the vault.
+ */
 export async function reviveVaultTab(selector: {
   id?: string;
   url?: string;
@@ -825,6 +865,9 @@ export async function reviveVaultTab(selector: {
       return { revived: false, state };
     }
     try {
+      if (!chrome?.tabs?.create) {
+        return { revived: false, state };
+      }
       await chrome.tabs.create({ url: entry.url, active: false });
     } catch {
       return { revived: false, state };
@@ -863,6 +906,9 @@ export async function reviveVaultTab(selector: {
   });
 }
 
+/**
+ * Closes duplicate tabs (keeping the most active/pinned/audible copy) and awards HP/XP.
+ */
 export async function zapDuplicateTabs(): Promise<ZapResult> {
   return enqueueMutation(async () => {
     const now = Date.now();
@@ -981,6 +1027,10 @@ function pickGroupColor(domain: string): TabGroupColor {
   return TAB_GROUP_COLORS[index] ?? 'blue';
 }
 
+/**
+ * Groups unpinned HTTP(S) tabs in the current window by root domain (2+ tabs per domain)
+ * and awards a tidy bonus when at least one group is created.
+ */
 export async function groupTabsByDomain(): Promise<GroupByDomainResult> {
   return enqueueMutation(async () => {
     const now = Date.now();
@@ -1123,6 +1173,9 @@ export async function setSoundEnabled(enabled: boolean): Promise<PetState> {
   });
 }
 
+/**
+ * Idempotently ensures the recurring 15-minute `pet-health-tick` alarm is registered.
+ */
 export async function ensureHealthAlarm(): Promise<void> {
   try {
     if (!chrome?.alarms) return;

@@ -70,6 +70,9 @@ const SegmentedBar: React.FC<SegmentedBarProps> = ({
   );
 };
 
+/**
+ * Extracts a display-friendly hostname (without leading `www.`) or scheme from a URL.
+ */
 function extractDomain(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
@@ -79,19 +82,35 @@ function extractDomain(rawUrl: string): string {
   }
 }
 
+/**
+ * Escapes brackets and newlines so tab titles render safely inside Markdown links.
+ */
 function escapeMarkdownTitle(title: string): string {
   return title.replace(/[\[\]]/g, '\\$&').replace(/\r?\n/g, ' ').trim();
 }
 
+/**
+ * Sends a typed runtime message to the MV3 background service worker and rejects cleanly
+ * if the extension runtime is unavailable or reports `chrome.runtime.lastError`.
+ */
 function sendRuntimeMessage<T>(payload: Record<string, unknown>): Promise<T> {
   return new Promise((resolve, reject) => {
-    chrome.runtime.sendMessage(payload, (response) => {
-      if (chrome.runtime.lastError) {
-        reject(new Error(chrome.runtime.lastError.message));
-        return;
-      }
-      resolve(response as T);
-    });
+    if (!chrome?.runtime?.sendMessage) {
+      reject(new Error('Extension runtime is unavailable'));
+      return;
+    }
+
+    try {
+      chrome.runtime.sendMessage(payload, (response) => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+          return;
+        }
+        resolve(response as T);
+      });
+    } catch (err) {
+      reject(err instanceof Error ? err : new Error(String(err)));
+    }
   });
 }
 
@@ -143,7 +162,10 @@ export default function App() {
         state = synced.state;
         tabs = synced.tabs;
       } else {
-        [state, tabs] = await Promise.all([loadPetState(), chrome.tabs.query({})]);
+        [state, tabs] = await Promise.all([
+          loadPetState(),
+          chrome?.tabs?.query ? chrome.tabs.query({}) : Promise.resolve([]),
+        ]);
       }
 
       setPetState(state);
@@ -171,16 +193,24 @@ export default function App() {
       void refreshView(false);
     };
 
-    chrome.storage.onChanged.addListener(handleStorageChange);
-    chrome.tabs.onCreated.addListener(handleTabEvent);
-    chrome.tabs.onRemoved.addListener(handleTabEvent);
-    chrome.tabs.onActivated.addListener(handleTabEvent);
+    try {
+      chrome.storage?.onChanged?.addListener(handleStorageChange);
+      chrome.tabs?.onCreated?.addListener(handleTabEvent);
+      chrome.tabs?.onRemoved?.addListener(handleTabEvent);
+      chrome.tabs?.onActivated?.addListener(handleTabEvent);
+    } catch {
+      // Ignore if extension context is unavailable
+    }
 
     return () => {
-      chrome.storage.onChanged.removeListener(handleStorageChange);
-      chrome.tabs.onCreated.removeListener(handleTabEvent);
-      chrome.tabs.onRemoved.removeListener(handleTabEvent);
-      chrome.tabs.onActivated.removeListener(handleTabEvent);
+      try {
+        chrome.storage?.onChanged?.removeListener(handleStorageChange);
+        chrome.tabs?.onCreated?.removeListener(handleTabEvent);
+        chrome.tabs?.onRemoved?.removeListener(handleTabEvent);
+        chrome.tabs?.onActivated?.removeListener(handleTabEvent);
+      } catch {
+        // Ignore cleanup errors on invalidated context
+      }
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
@@ -295,19 +325,23 @@ export default function App() {
   };
 
   const handleCloseSingle = async (tab: StaleTabInfo) => {
-    const prevStage = computeEvolutionStage(petState.xp);
-    const result = await closeSingleStaleTab(tab.id);
-    await refreshView(false);
-    if (result.xpGained > 0) {
-      triggerFeedBurst(result.hpGained, result.xpGained);
-      const nextStage = computeEvolutionStage(result.state.xp);
-      if (nextStage !== prevStage) {
-        playEvolutionFanfare(result.state.soundEnabled);
-        showToast(`Evolved into ${nextStage}! +${result.hpGained} HP, +${result.xpGained} XP`);
-      } else {
-        playFeedChime(result.state.soundEnabled);
-        showToast(`Fed ${petState.name} & vaulted! +${result.hpGained} HP, +${result.xpGained} XP`);
+    try {
+      const prevStage = computeEvolutionStage(petState.xp);
+      const result = await closeSingleStaleTab(tab.id);
+      await refreshView(false);
+      if (result.xpGained > 0) {
+        triggerFeedBurst(result.hpGained, result.xpGained);
+        const nextStage = computeEvolutionStage(result.state.xp);
+        if (nextStage !== prevStage) {
+          playEvolutionFanfare(result.state.soundEnabled);
+          showToast(`Evolved into ${nextStage}! +${result.hpGained} HP, +${result.xpGained} XP`);
+        } else {
+          playFeedChime(result.state.soundEnabled);
+          showToast(`Fed ${petState.name} & vaulted! +${result.hpGained} HP, +${result.xpGained} XP`);
+        }
       }
+    } catch {
+      showToast('Could not close that tab right now. Try again!');
     }
   };
 
@@ -320,7 +354,8 @@ export default function App() {
       });
       await refreshView(false);
       if (response?.ok && response.result?.revived) {
-        showToast(`Revived "${entry.title.slice(0, 24)}" in background tab!`);
+        const displayTitle = (entry.title || entry.url).slice(0, 24);
+        showToast(`Revived "${displayTitle}" in background tab!`);
       } else {
         showToast('Could not reopen that archived tab URL.');
       }
@@ -344,41 +379,53 @@ export default function App() {
   const handleExportMarkdown = () => {
     if (petState.cryoVault.length === 0) return;
 
-    const dateKey = formatLocalDateKey(Date.now());
-    const lines = [
-      `# Tab-Hoarder Tamagotchi — Cryo-Vault (${dateKey})`,
-      '',
-      ...petState.cryoVault.map((entry) => {
-        const safeTitle = escapeMarkdownTitle(entry.title || entry.url);
-        return `- [ ] [${safeTitle}](${entry.url})`;
-      }),
-      '',
-    ];
+    try {
+      const dateKey = formatLocalDateKey(Date.now());
+      const lines = [
+        `# Tab-Hoarder Tamagotchi — Cryo-Vault (${dateKey})`,
+        '',
+        ...petState.cryoVault.map((entry) => {
+          const safeTitle = escapeMarkdownTitle(entry.title || entry.url);
+          return `- [ ] [${safeTitle}](${entry.url})`;
+        }),
+        '',
+      ];
 
-    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
-    const blobUrl = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = blobUrl;
-    anchor.download = `tabby-cryo-vault-${dateKey}.md`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-    showToast(`Exported ${petState.cryoVault.length} Cryo-Vault links to .md!`);
+      const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+      const blobUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = blobUrl;
+      anchor.download = `tabby-cryo-vault-${dateKey}.md`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+      showToast(`Exported ${petState.cryoVault.length} Cryo-Vault links to .md!`);
+    } catch {
+      showToast('Could not export Cryo-Vault right now.');
+    }
   };
 
   const handleToggleOverlay = async () => {
-    const nextEnabled = !petState.cornerOverlayEnabled;
-    const updated = await setCornerOverlayEnabled(nextEnabled);
-    setPetState(updated);
+    try {
+      const nextEnabled = !petState.cornerOverlayEnabled;
+      const updated = await setCornerOverlayEnabled(nextEnabled);
+      setPetState(updated);
+    } catch {
+      showToast('Could not update overlay setting.');
+    }
   };
 
   const handleToggleSound = async () => {
-    const nextEnabled = !petState.soundEnabled;
-    const updated = await setSoundEnabled(nextEnabled);
-    setPetState(updated);
-    if (nextEnabled) {
-      playFeedChime(true);
+    try {
+      const nextEnabled = !petState.soundEnabled;
+      const updated = await setSoundEnabled(nextEnabled);
+      setPetState(updated);
+      if (nextEnabled) {
+        playFeedChime(true);
+      }
+    } catch {
+      showToast('Could not update sound setting.');
     }
   };
 
