@@ -1,45 +1,464 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom/client';
-import { PetSprite } from '../components/PetSprite';
+import { PetSprite, type FeedBurstEvent } from '../components/PetSprite';
 import {
   MOOD_COLORS,
+  MOOD_LABELS,
   OVERLAY_HP_THRESHOLD,
   STORAGE_KEY,
+  computeEvolutionProgress,
   computeEvolutionStage,
   computeMood,
   loadPetState,
+  type CryoVaultEntry,
+  type GroupByDomainResult,
   type PetState,
+  type PurgeResult,
+  type ReviveResult,
+  type ZapResult,
 } from '../utils/petEngine';
+
+interface BubbleNotice {
+  id: number;
+  text: string;
+  tone: 'info' | 'happy' | 'warn';
+  sticky?: boolean;
+}
+
+type ViewMode = 'minimized' | 'bubble' | 'compact' | 'full';
+
+interface WidgetPrefs {
+  petSize: number;
+  panelWidth: number;
+  panelHeight: number;
+}
+
+const WIDGET_PREFS_KEY = 'tabHoarderWidgetPrefs';
+const PET_SIZE_STEPS = [64, 82, 102, 124] as const;
+const DEFAULT_PREFS: WidgetPrefs = {
+  petSize: 82,
+  panelWidth: 300,
+  panelHeight: 0, // 0 = auto height
+};
+
+const WIDGET_STYLES = `
+  @keyframes tht-widget-float {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-4px); }
+  }
+  @keyframes tht-widget-pop {
+    0% { opacity: 0; transform: translateY(8px) scale(0.94); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes tht-widget-react {
+    0%, 100% { transform: scale(1) rotate(0deg); }
+    25% { transform: scale(1.12) rotate(-5deg); }
+    60% { transform: scale(1.08) rotate(5deg); }
+  }
+  .tht-fab {
+    animation: tht-widget-float 2.8s ease-in-out infinite;
+    transition: transform 0.15s ease, box-shadow 0.2s ease, border-color 0.2s ease, width 0.18s ease, height 0.18s ease;
+  }
+  .tht-fab:hover {
+    transform: scale(1.06);
+    animation-play-state: paused;
+  }
+  .tht-fab-reacting {
+    animation: tht-widget-react 0.45s ease-out !important;
+  }
+  .tht-fab-wrap .tht-fab-controls {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+  }
+  .tht-fab-wrap:hover .tht-fab-controls,
+  .tht-fab-wrap:focus-within .tht-fab-controls {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .tht-pop-in {
+    animation: tht-widget-pop 0.18s ease-out forwards;
+  }
+  .tht-mini-btn {
+    transition: filter 0.12s ease, transform 0.1s ease, background 0.12s ease;
+  }
+  .tht-mini-btn:hover:not(:disabled) {
+    filter: brightness(1.14);
+    transform: translateY(-1px);
+  }
+  .tht-mini-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .tht-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 5px;
+    border-radius: 5px;
+    border: 1px solid #334155;
+    background: #131c2e;
+    color: #cbd5e1;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  }
+  .tht-icon-btn:hover {
+    background: #1e293b;
+    color: #f8fafc;
+    border-color: #64748b;
+  }
+  .tht-resize-grip {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    width: 16px;
+    height: 16px;
+    cursor: nwse-resize;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #64748b;
+    font-size: 11px;
+    user-select: none;
+    border-radius: 4px;
+  }
+  .tht-resize-grip:hover {
+    color: #e2e8f0;
+    background: rgba(148, 163, 184, 0.16);
+  }
+  .tht-vault-scroll::-webkit-scrollbar {
+    width: 5px;
+  }
+  .tht-vault-scroll::-webkit-scrollbar-thumb {
+    background: #334155;
+    border-radius: 999px;
+  }
+`;
+
+function sendRuntimeMessage<T>(payload: Record<string, unknown>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    if (!chrome?.runtime?.sendMessage) {
+      reject(new Error('Extension runtime unavailable'));
+      return;
+    }
+    try {
+      chrome.runtime.sendMessage(payload, (response) => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+          return;
+        }
+        resolve(response as T);
+      });
+    } catch (err) {
+      reject(err instanceof Error ? err : new Error(String(err)));
+    }
+  });
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function extractDomain(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.hostname.replace(/^www\./, '') || parsed.protocol.replace(/:$/, '');
+  } catch {
+    return rawUrl;
+  }
+}
+
+const SegmentedMiniBar: React.FC<{
+  label: string;
+  valueText: string;
+  percent: number;
+  fillColor: string;
+}> = ({ label, valueText, percent, fillColor }) => {
+  const filled = Math.round((clamp(percent, 0, 100) / 100) * 10);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          fontSize: '10px',
+          color: '#94a3b8',
+          fontWeight: 700,
+        }}
+      >
+        <span>{label}</span>
+        <span>{valueText}</span>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(10, 1fr)', gap: '3px' }}>
+        {Array.from({ length: 10 }, (_, idx) => (
+          <div
+            key={idx}
+            style={{
+              height: '8px',
+              borderRadius: '2px',
+              background: idx < filled ? fillColor : '#1e293b',
+              transition: 'background 0.2s ease',
+            }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+};
 
 const CornerOverlay: React.FC = () => {
   const [petState, setPetState] = useState<PetState | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>('bubble');
+  const [prefs, setPrefs] = useState<WidgetPrefs>(DEFAULT_PREFS);
+  const [notice, setNotice] = useState<BubbleNotice | null>(null);
+  const [feedBurst, setFeedBurst] = useState<FeedBurstEvent | null>(null);
+  const [reacting, setReacting] = useState(false);
+  const [busyAction, setBusyAction] = useState<'zap' | 'purge' | 'tidy' | string | null>(null);
+
+  const prevStateRef = useRef<PetState | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+  const burstTimerRef = useRef<number | null>(null);
+  const reactTimerRef = useRef<number | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+
+  const persistPrefs = useCallback((next: WidgetPrefs) => {
+    setPrefs(next);
+    try {
+      if (chrome?.storage?.local) {
+        void chrome.storage.local.set({ [WIDGET_PREFS_KEY]: next });
+      }
+    } catch {
+      // Ignore storage persistence errors on invalidated context
+    }
+  }, []);
+
+  const stepPetSize = useCallback(
+    (direction: -1 | 1) => {
+      const currentIdx = PET_SIZE_STEPS.findIndex((s) => s >= prefs.petSize);
+      const safeIdx = currentIdx === -1 ? 1 : currentIdx;
+      const nextIdx = clamp(safeIdx + direction, 0, PET_SIZE_STEPS.length - 1);
+      const nextSize = PET_SIZE_STEPS[nextIdx] ?? DEFAULT_PREFS.petSize;
+      persistPrefs({ ...prefs, petSize: nextSize });
+    },
+    [persistPrefs, prefs],
+  );
+
+  const startPanelResize = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const rect = panelRef.current?.getBoundingClientRect();
+      const startWidth = rect?.width ?? (viewMode === 'full' ? 390 : prefs.panelWidth);
+      const startHeight = rect?.height ?? (viewMode === 'full' ? 460 : 240);
+
+      let latestWidth = startWidth;
+      let latestHeight = startHeight;
+
+      const onMove = (moveEvent: MouseEvent) => {
+        const dx = startX - moveEvent.clientX;
+        const dy = startY - moveEvent.clientY;
+        const maxW = Math.min(560, Math.max(300, window.innerWidth - 40));
+        const maxH = Math.min(720, Math.max(260, window.innerHeight - 120));
+        latestWidth = Math.round(clamp(startWidth + dx, 260, maxW));
+        latestHeight = Math.round(clamp(startHeight + dy, 200, maxH));
+        setPrefs((current) => ({
+          ...current,
+          panelWidth: latestWidth,
+          panelHeight: latestHeight,
+        }));
+      };
+
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        persistPrefs({
+          ...prefs,
+          panelWidth: latestWidth,
+          panelHeight: latestHeight,
+        });
+      };
+
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
+    [persistPrefs, prefs, viewMode],
+  );
+
+  const triggerReaction = useCallback(() => {
+    setReacting(true);
+    if (reactTimerRef.current !== null) {
+      window.clearTimeout(reactTimerRef.current);
+    }
+    reactTimerRef.current = window.setTimeout(() => {
+      setReacting(false);
+      reactTimerRef.current = null;
+    }, 480);
+  }, []);
+
+  const triggerBurst = useCallback((label: string) => {
+    setFeedBurst({ id: Date.now() + Math.random(), label });
+    if (burstTimerRef.current !== null) {
+      window.clearTimeout(burstTimerRef.current);
+    }
+    burstTimerRef.current = window.setTimeout(() => {
+      setFeedBurst(null);
+      burstTimerRef.current = null;
+    }, 1150);
+  }, []);
+
+  const showNotice = useCallback(
+    (text: string, tone: BubbleNotice['tone'] = 'info', sticky = false) => {
+      const id = Date.now() + Math.random();
+      setNotice({ id, text, tone, sticky });
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+      }
+      if (!sticky) {
+        noticeTimerRef.current = window.setTimeout(() => {
+          setNotice((current) => (current?.id === id ? null : current));
+          noticeTimerRef.current = null;
+        }, 4200);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     let active = true;
 
+    // Load saved widget size preferences
+    const loadPrefs = async () => {
+      try {
+        if (!chrome?.storage?.local) return;
+        const result = await chrome.storage.local.get(WIDGET_PREFS_KEY);
+        const raw = result?.[WIDGET_PREFS_KEY] as Partial<WidgetPrefs> | undefined;
+        if (!active || !raw || typeof raw !== 'object') return;
+        setPrefs({
+          petSize:
+            typeof raw.petSize === 'number' && Number.isFinite(raw.petSize)
+              ? clamp(raw.petSize, 56, 136)
+              : DEFAULT_PREFS.petSize,
+          panelWidth:
+            typeof raw.panelWidth === 'number' && Number.isFinite(raw.panelWidth)
+              ? clamp(raw.panelWidth, 260, 560)
+              : DEFAULT_PREFS.panelWidth,
+          panelHeight:
+            typeof raw.panelHeight === 'number' && Number.isFinite(raw.panelHeight)
+              ? clamp(raw.panelHeight, 0, 720)
+              : DEFAULT_PREFS.panelHeight,
+        });
+      } catch {
+        // Ignore if context is unavailable
+      }
+    };
+
     const syncFromStorage = async () => {
       try {
         if (!chrome?.storage?.local) return;
-        const state = await loadPetState();
+        const next = await loadPetState();
         if (!active) return;
-        setPetState(state);
-        if (state.hp >= OVERLAY_HP_THRESHOLD) {
-          setDismissed(false);
+
+        const prev = prevStateRef.current;
+        prevStateRef.current = next;
+        setPetState(next);
+
+        if (!prev) {
+          if (next.hp < OVERLAY_HP_THRESHOLD) {
+            showNotice(
+              `SOS! HP ${next.hp}/100 (${next.lastKnownTabCount} tabs). Close some tabs!`,
+              'warn',
+              true,
+            );
+          }
+          return;
+        }
+
+        const prevStage = computeEvolutionStage(prev.xp);
+        const nextStage = computeEvolutionStage(next.xp);
+        const xpDelta = next.xp - prev.xp;
+        const hpDelta = next.hp - prev.hp;
+        const tabDelta = next.lastKnownTabCount - prev.lastKnownTabCount;
+
+        if (nextStage !== prevStage) {
+          triggerReaction();
+          triggerBurst('EVOLVED!');
+          showNotice(`I evolved into ${nextStage}! ✨`, 'happy');
+        } else if (xpDelta > 0 || hpDelta > 0) {
+          triggerReaction();
+          triggerBurst(hpDelta > 0 ? `+${hpDelta} HP` : `+${xpDelta} XP`);
+          const gainParts = [
+            hpDelta > 0 ? `+${hpDelta} HP` : null,
+            xpDelta > 0 ? `+${xpDelta} XP` : null,
+          ]
+            .filter(Boolean)
+            .join(', ');
+          showNotice(`Yum! ${gainParts}!`, 'happy');
+        } else if (next.hp < OVERLAY_HP_THRESHOLD && prev.hp >= OVERLAY_HP_THRESHOLD) {
+          triggerReaction();
+          showNotice(
+            `SOS! HP dropped to ${next.hp}/100! Close some tabs!`,
+            'warn',
+            true,
+          );
+        } else if (next.duplicateCount > prev.duplicateCount && next.duplicateCount > 0) {
+          triggerReaction();
+          showNotice(
+            `${next.duplicateCount} duplicate ${next.duplicateCount === 1 ? 'tab' : 'tabs'} spotted! Click me to zap ⚡`,
+            'warn',
+          );
+        } else if (tabDelta > 0) {
+          triggerReaction();
+          const count = next.lastKnownTabCount;
+          if (count > 40) {
+            showNotice(`SOS! ${count} tabs open! My RAM lungs!`, 'warn');
+          } else if (count >= 26) {
+            showNotice(`Oof… ${count} tabs open. Feeling feverish!`, 'warn');
+          } else if (count >= 16) {
+            showNotice(`Another tab? (${count} open) Getting warm…`, 'info');
+          } else {
+            showNotice(`Ooh, new tab! (${count} open)`, 'info');
+          }
+        } else if (tabDelta < 0) {
+          triggerReaction();
+          const closed = Math.abs(tabDelta);
+          showNotice(
+            `Nice! Closed ${closed} ${closed === 1 ? 'tab' : 'tabs'} (${next.lastKnownTabCount} left)`,
+            'happy',
+          );
+        }
+
+        if (next.hp >= OVERLAY_HP_THRESHOLD && prev.hp < OVERLAY_HP_THRESHOLD) {
+          setNotice((current) => (current?.sticky ? null : current));
         }
       } catch {
         // Ignore if extension context was invalidated after reload/update
       }
     };
 
+    void loadPrefs();
     void syncFromStorage();
 
     const handleStorageChange = (
       changes: Record<string, chrome.storage.StorageChange>,
       areaName: string,
     ) => {
-      if (areaName === 'local' && changes[STORAGE_KEY]) {
+      if (areaName !== 'local') return;
+      if (changes[STORAGE_KEY]) {
         void syncFromStorage();
+      }
+      if (changes[WIDGET_PREFS_KEY]) {
+        void loadPrefs();
       }
     };
 
@@ -56,121 +475,728 @@ const CornerOverlay: React.FC = () => {
       } catch {
         // Ignore cleanup errors on invalidated context
       }
+      if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+      if (burstTimerRef.current !== null) window.clearTimeout(burstTimerRef.current);
+      if (reactTimerRef.current !== null) window.clearTimeout(reactTimerRef.current);
     };
-  }, []);
+  }, [showNotice, triggerBurst, triggerReaction]);
 
-  if (
-    !petState ||
-    !petState.cornerOverlayEnabled ||
-    petState.hp >= OVERLAY_HP_THRESHOLD ||
-    dismissed
-  ) {
+  const handleQuickAction = async (action: 'zap' | 'purge' | 'tidy') => {
+    if (busyAction) return;
+    setBusyAction(action);
+    try {
+      if (action === 'zap') {
+        const res = await sendRuntimeMessage<{ ok: boolean; result?: ZapResult }>({
+          type: 'ZAP_DUPLICATES',
+        });
+        const count = res?.result?.zappedCount ?? 0;
+        if (count === 0) {
+          showNotice('No duplicate tabs to zap right now!', 'info');
+        }
+      } else if (action === 'purge') {
+        const res = await sendRuntimeMessage<{ ok: boolean; result?: PurgeResult }>({
+          type: 'PURGE_STALE_TABS',
+        });
+        const count = res?.result?.closedCount ?? 0;
+        if (count === 0) {
+          showNotice('No 48h+ stale tabs to purge right now!', 'info');
+        }
+      } else if (action === 'tidy') {
+        const res = await sendRuntimeMessage<{ ok: boolean; result?: GroupByDomainResult }>({
+          type: 'GROUP_TABS_BY_DOMAIN',
+        });
+        const groups = res?.result?.groupsCreated ?? 0;
+        if (groups === 0) {
+          showNotice('No domains with 2+ unpinned tabs to group.', 'info');
+        }
+      }
+    } catch {
+      showNotice('Action failed — try opening the toolbar popup.', 'warn');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleRevive = async (entry: CryoVaultEntry) => {
+    if (busyAction) return;
+    setBusyAction(entry.id);
+    try {
+      const res = await sendRuntimeMessage<{ ok: boolean; result?: ReviveResult }>({
+        type: 'REVIVE_VAULT_TAB',
+        id: entry.id,
+        url: entry.url,
+      });
+      if (res?.ok && res.result?.revived) {
+        showNotice(`Revived "${(entry.title || entry.url).slice(0, 22)}"!`, 'happy');
+      } else {
+        showNotice('Could not reopen that archived tab.', 'warn');
+      }
+    } catch {
+      showNotice('Could not revive tab right now.', 'warn');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  if (!petState || !petState.cornerOverlayEnabled || dismissed) {
     return null;
   }
 
   const tabCount = petState.lastKnownTabCount;
   const mood = computeMood(petState.hp, tabCount);
-  const stage = computeEvolutionStage(petState.xp);
+  const evolution = computeEvolutionProgress(petState.xp);
+  const stage = evolution.stage;
   const accentColor = MOOD_COLORS[mood];
+  const noticeBorder =
+    notice?.tone === 'warn'
+      ? '#ef4444'
+      : notice?.tone === 'happy'
+        ? '#22c55e'
+        : accentColor;
+
+  const isPanelOpen = viewMode === 'compact' || viewMode === 'full';
+  const isFull = viewMode === 'full';
+  const effectivePanelWidth = isFull
+    ? Math.max(380, prefs.panelWidth)
+    : prefs.panelWidth;
+  const spriteInsideFab = Math.round(prefs.petSize * 0.72);
+  const xpLabelText =
+    evolution.nextStageXp !== null
+      ? `${evolution.currentXp} / ${evolution.nextStageXp} XP`
+      : `${evolution.currentXp} XP (MAX)`;
+
+  // Minimized dock pill mode
+  if (viewMode === 'minimized') {
+    return (
+      <div
+        style={{
+          position: 'fixed',
+          right: '14px',
+          bottom: '14px',
+          zIndex: 2147483647,
+          fontFamily: '"Courier New", Courier, monospace',
+          pointerEvents: 'none',
+        }}
+      >
+        <style>{WIDGET_STYLES}</style>
+        <button
+          type="button"
+          className="tht-pop-in tht-mini-btn"
+          onClick={() => setViewMode('bubble')}
+          title={`Restore ${petState.name} (${MOOD_LABELS[mood]}, ${tabCount} tabs)`}
+          aria-label={`Restore ${petState.name} corner pet`}
+          style={{
+            pointerEvents: 'auto',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '5px 10px 5px 7px',
+            borderRadius: '999px',
+            background: '#0b0f1a',
+            border: `2px solid ${accentColor}`,
+            color: '#f1f5f9',
+            fontFamily: 'inherit',
+            fontSize: '11px',
+            fontWeight: 800,
+            cursor: 'pointer',
+            boxShadow: '0 6px 18px rgba(0, 0, 0, 0.5)',
+          }}
+        >
+          <PetSprite
+            stage={stage}
+            mood={mood}
+            tabCount={tabCount}
+            hp={petState.hp}
+            size={22}
+            showSpeechBubble={false}
+          />
+          <span style={{ color: accentColor }}>{tabCount}</span>
+          <span style={{ color: '#94a3b8', fontSize: '10px' }}>▲</span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div
-      role="alert"
       style={{
         position: 'fixed',
-        right: '16px',
-        bottom: '16px',
+        right: '18px',
+        bottom: '18px',
         zIndex: 2147483647,
         display: 'flex',
-        alignItems: 'center',
+        flexDirection: 'column',
+        alignItems: 'flex-end',
         gap: '10px',
-        padding: '8px 10px',
-        background: '#0b0f1a',
-        border: `2px solid ${accentColor}`,
-        borderRadius: '8px',
-        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.55)',
-        color: '#f1f5f9',
         fontFamily: '"Courier New", Courier, monospace',
-        maxWidth: '250px',
-        pointerEvents: 'auto',
+        pointerEvents: 'none',
       }}
     >
-      <div
-        style={{
-          flexShrink: 0,
-          background: '#09131c',
-          border: '1px solid #2a3958',
-          borderRadius: '6px',
-          padding: '2px',
-        }}
-      >
-        <PetSprite
-          stage={stage}
-          mood={mood}
-          tabCount={tabCount}
-          hp={petState.hp}
-          size={44}
-          showSpeechBubble={false}
-        />
-      </div>
+      <style>{WIDGET_STYLES}</style>
 
+      {/* Reactive speech bubble notification (when in floating bubble mode) */}
+      {viewMode === 'bubble' && notice && (
+        <div
+          key={notice.id}
+          role="status"
+          className="tht-pop-in"
+          style={{
+            pointerEvents: 'auto',
+            position: 'relative',
+            maxWidth: '260px',
+            background: '#0b0f1a',
+            border: `2px solid ${noticeBorder}`,
+            borderRadius: '10px',
+            padding: '8px 26px 8px 11px',
+            color: '#f1f5f9',
+            fontSize: '12px',
+            lineHeight: 1.38,
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.52)',
+          }}
+        >
+          <span>{notice.text}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="Dismiss notification"
+            style={{
+              position: 'absolute',
+              top: '4px',
+              right: '5px',
+              width: '18px',
+              height: '18px',
+              border: 'none',
+              background: 'transparent',
+              color: '#94a3b8',
+              fontSize: '14px',
+              lineHeight: 1,
+              cursor: 'pointer',
+              padding: 0,
+            }}
+          >
+            ×
+          </button>
+          <div
+            style={{
+              position: 'absolute',
+              bottom: '-6px',
+              right: `${Math.round(prefs.petSize / 2) - 5}px`,
+              width: '9px',
+              height: '9px',
+              background: '#0b0f1a',
+              borderRight: `2px solid ${noticeBorder}`,
+              borderBottom: `2px solid ${noticeBorder}`,
+              transform: 'rotate(45deg)',
+            }}
+          />
+        </div>
+      )}
+
+      {/* Expandable & Resizable Panel (Compact or Full Mode) */}
+      {isPanelOpen && (
+        <div
+          ref={panelRef}
+          className="tht-pop-in"
+          role="dialog"
+          aria-label={`${petState.name} ${isFull ? 'full' : 'quick'} panel`}
+          style={{
+            pointerEvents: 'auto',
+            position: 'relative',
+            width: `${effectivePanelWidth}px`,
+            height: prefs.panelHeight > 0 ? `${prefs.panelHeight}px` : 'auto',
+            maxWidth: 'calc(100vw - 36px)',
+            maxHeight: 'calc(100vh - 130px)',
+            background: '#0b0f1a',
+            border: `2px solid ${accentColor}`,
+            borderRadius: '12px',
+            padding: '12px 12px 12px 14px',
+            color: '#f1f5f9',
+            boxShadow: '0 14px 36px rgba(0, 0, 0, 0.65)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+            overflowY: 'auto',
+            boxSizing: 'border-box',
+          }}
+        >
+          {/* Top-left drag-to-resize grip */}
+          <div
+            className="tht-resize-grip"
+            onMouseDown={startPanelResize}
+            title="Drag corner to resize panel"
+            aria-label="Drag to resize panel"
+          >
+            ↖
+          </div>
+
+          {/* Header row with size, expand, minimize, hide controls */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '6px',
+              paddingLeft: '14px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+              <span style={{ fontSize: '13px', fontWeight: 900, color: '#f8fafc' }}>
+                {petState.name}
+              </span>
+              <span
+                style={{
+                  fontSize: '9px',
+                  fontWeight: 700,
+                  padding: '2px 6px',
+                  borderRadius: '4px',
+                  background: '#1e1b4b',
+                  border: '1px solid #6366f1',
+                  color: '#c7d2fe',
+                  textTransform: 'uppercase',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {stage}
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+              <button
+                type="button"
+                className="tht-icon-btn"
+                onClick={() => stepPetSize(-1)}
+                title="Shrink floating pet"
+                aria-label="Shrink floating pet"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                className="tht-icon-btn"
+                onClick={() => stepPetSize(1)}
+                title="Enlarge floating pet"
+                aria-label="Enlarge floating pet"
+              >
+                +
+              </button>
+              <button
+                type="button"
+                className="tht-icon-btn"
+                onClick={() => {
+                  setPrefs((p) => ({ ...p, panelHeight: 0 }));
+                  setViewMode(isFull ? 'compact' : 'full');
+                }}
+                title={isFull ? 'Switch to compact card' : 'Expand full arcade view'}
+                aria-label={isFull ? 'Switch to compact card' : 'Expand full arcade view'}
+              >
+                {isFull ? '⤡' : '⤢'}
+              </button>
+              <button
+                type="button"
+                className="tht-icon-btn"
+                onClick={() => setViewMode('minimized')}
+                title="Minimize to corner pill"
+                aria-label="Minimize to corner pill"
+              >
+                —
+              </button>
+              <button
+                type="button"
+                className="tht-icon-btn"
+                onClick={() => setDismissed(true)}
+                title="Hide on this page"
+                aria-label="Hide on this page"
+                style={{
+                  borderColor: 'rgba(239, 68, 68, 0.45)',
+                  color: '#fca5a5',
+                  background: 'rgba(239, 68, 68, 0.14)',
+                }}
+              >
+                ×
+              </button>
+            </div>
+          </div>
+
+          {/* Mood + Tab Count + XP + Streak bar */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              fontSize: '11px',
+              color: '#cbd5e1',
+              flexWrap: 'wrap',
+              gap: '4px',
+            }}
+          >
+            <span style={{ color: accentColor, fontWeight: 800 }}>● {MOOD_LABELS[mood]}</span>
+            <span>
+              {tabCount} {tabCount === 1 ? 'TAB' : 'TABS'} · ★ {petState.xp} XP · 🔥{' '}
+              {petState.streakDays}d
+            </span>
+          </div>
+
+          {/* Full Mode: Big interactive Pet Stage + speech bubble */}
+          {isFull && (
+            <div
+              style={{
+                background: 'radial-gradient(circle at 50% 35%, #132238 0%, #080d18 85%)',
+                border: '1px solid #1e293b',
+                borderRadius: '10px',
+                padding: '12px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+              }}
+            >
+              <PetSprite
+                stage={stage}
+                mood={mood}
+                tabCount={tabCount}
+                hp={petState.hp}
+                size={112}
+                showSpeechBubble
+                feedBurst={feedBurst}
+              />
+            </div>
+          )}
+
+          {/* Segmented HP & XP Bars */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+            <SegmentedMiniBar
+              label="HP"
+              valueText={`${petState.hp} / 100`}
+              percent={petState.hp}
+              fillColor={accentColor}
+            />
+            {isFull && (
+              <SegmentedMiniBar
+                label={
+                  evolution.nextStage
+                    ? `XP → ${evolution.nextStage.toUpperCase()}`
+                    : 'XP (EVOLVED)'
+                }
+                valueText={xpLabelText}
+                percent={evolution.progressPercent}
+                fillColor="#38bdf8"
+              />
+            )}
+          </div>
+
+          {/* Quick Actions */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {petState.duplicateCount > 0 && (
+              <button
+                type="button"
+                className="tht-mini-btn"
+                disabled={busyAction !== null}
+                onClick={() => void handleQuickAction('zap')}
+                style={{
+                  width: '100%',
+                  padding: '8px 10px',
+                  borderRadius: '7px',
+                  border: '1px solid #f59e0b',
+                  background: 'rgba(245, 158, 11, 0.2)',
+                  color: '#fde68a',
+                  fontFamily: 'inherit',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  textTransform: 'uppercase',
+                }}
+              >
+                {busyAction === 'zap'
+                  ? 'Zapping...'
+                  : `⚡ Zap ${petState.duplicateCount} Duplicate ${petState.duplicateCount === 1 ? 'Tab' : 'Tabs'} (+HP)`}
+              </button>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+              <button
+                type="button"
+                className="tht-mini-btn"
+                disabled={busyAction !== null}
+                onClick={() => void handleQuickAction('purge')}
+                style={{
+                  padding: '8px 8px',
+                  borderRadius: '7px',
+                  border: '1px solid #22c55e',
+                  background: 'rgba(34, 197, 94, 0.16)',
+                  color: '#bbf7d0',
+                  fontFamily: 'inherit',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                {busyAction === 'purge' ? 'Purging...' : 'Purge 48h+'}
+              </button>
+              <button
+                type="button"
+                className="tht-mini-btn"
+                disabled={busyAction !== null}
+                onClick={() => void handleQuickAction('tidy')}
+                style={{
+                  padding: '8px 8px',
+                  borderRadius: '7px',
+                  border: '1px solid #38bdf8',
+                  background: 'rgba(56, 189, 248, 0.16)',
+                  color: '#bae6fd',
+                  fontFamily: 'inherit',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                {busyAction === 'tidy' ? 'Tidying...' : 'Tidy by Domain'}
+              </button>
+            </div>
+          </div>
+
+          {/* Full Mode: Cryo-Vault quick recovery list */}
+          {isFull && (
+            <div
+              style={{
+                borderTop: '1px solid #1e293b',
+                paddingTop: '8px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  color: '#93c5fd',
+                  textTransform: 'uppercase',
+                }}
+              >
+                <span>❄ Cryo-Vault</span>
+                <span>{petState.cryoVault.length} saved</span>
+              </div>
+
+              {petState.cryoVault.length === 0 ? (
+                <div style={{ fontSize: '10px', color: '#64748b' }}>
+                  Purged stale tabs are safely frozen here for 1-click recovery.
+                </div>
+              ) : (
+                <ul
+                  className="tht-vault-scroll"
+                  style={{
+                    listStyle: 'none',
+                    margin: 0,
+                    padding: 0,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '5px',
+                    maxHeight: '130px',
+                    overflowY: 'auto',
+                  }}
+                >
+                  {petState.cryoVault.slice(0, 8).map((entry) => (
+                    <li
+                      key={entry.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '6px',
+                        padding: '5px 7px',
+                        background: '#0f172a',
+                        border: '1px solid #1e293b',
+                        borderRadius: '6px',
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div
+                          title={entry.title}
+                          style={{
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            color: '#e2e8f0',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {entry.title}
+                        </div>
+                        <div style={{ fontSize: '9px', color: '#64748b' }}>
+                          {extractDomain(entry.url)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="tht-mini-btn"
+                        disabled={busyAction !== null}
+                        onClick={() => void handleRevive(entry)}
+                        style={{
+                          flexShrink: 0,
+                          padding: '3px 7px',
+                          borderRadius: '4px',
+                          border: '1px solid #38bdf8',
+                          background: 'rgba(56, 189, 248, 0.15)',
+                          color: '#bae6fd',
+                          fontFamily: 'inherit',
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Revive
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {/* Inline toast notice inside open panel */}
+          {notice && (
+            <div
+              role="status"
+              style={{
+                padding: '6px 8px',
+                borderRadius: '6px',
+                border: `1px solid ${noticeBorder}`,
+                background: 'rgba(15, 23, 42, 0.9)',
+                fontSize: '10px',
+                color: '#e2e8f0',
+              }}
+            >
+              {notice.text}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Floating Tamagotchi Bubble + hover quick-controls (resize & minimize) */}
       <div
+        className="tht-fab-wrap"
         style={{
+          position: 'relative',
           display: 'flex',
-          flexDirection: 'column',
-          gap: '2px',
-          minWidth: 0,
-        }}
-      >
-        <div
-          style={{
-            fontSize: '11px',
-            fontWeight: 800,
-            color: accentColor,
-            letterSpacing: '0.4px',
-            textTransform: 'uppercase',
-          }}
-        >
-          {petState.name} HP: {petState.hp}/100
-        </div>
-        <div
-          style={{
-            fontSize: '10px',
-            lineHeight: 1.35,
-            color: '#cbd5e1',
-          }}
-        >
-          Close some tabs! ({tabCount} open)
-        </div>
-      </div>
-
-      <button
-        type="button"
-        onClick={() => setDismissed(true)}
-        aria-label="Dismiss Tabby low-HP warning"
-        title="Dismiss on this page"
-        style={{
-          alignSelf: 'flex-start',
-          flexShrink: 0,
-          width: '20px',
-          height: '20px',
-          display: 'inline-flex',
           alignItems: 'center',
-          justifyContent: 'center',
-          background: 'rgba(239, 68, 68, 0.15)',
-          border: '1px solid rgba(239, 68, 68, 0.45)',
-          borderRadius: '4px',
-          color: '#fca5a5',
-          fontFamily: 'inherit',
-          fontSize: '13px',
-          fontWeight: 800,
-          lineHeight: 1,
-          cursor: 'pointer',
-          padding: 0,
+          gap: '6px',
+          pointerEvents: 'auto',
         }}
       >
-        ×
-      </button>
+        {/* Hover mini-bar next to bubble: resize -, resize +, full expand, minimize */}
+        <div
+          className="tht-fab-controls"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '4px',
+            padding: '4px 6px',
+            borderRadius: '999px',
+            background: 'rgba(11, 15, 26, 0.94)',
+            border: '1px solid #334155',
+            boxShadow: '0 4px 14px rgba(0, 0, 0, 0.45)',
+          }}
+        >
+          <button
+            type="button"
+            className="tht-icon-btn"
+            onClick={() => stepPetSize(-1)}
+            title="Smaller pet"
+            aria-label="Make floating pet smaller"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            className="tht-icon-btn"
+            onClick={() => stepPetSize(1)}
+            title="Larger pet"
+            aria-label="Make floating pet larger"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            className="tht-icon-btn"
+            onClick={() => setViewMode(isFull ? 'bubble' : 'full')}
+            title={isFull ? 'Collapse full view' : 'Expand full arcade view'}
+            aria-label={isFull ? 'Collapse full view' : 'Expand full arcade view'}
+          >
+            {isFull ? '⤡' : '⤢'}
+          </button>
+          <button
+            type="button"
+            className="tht-icon-btn"
+            onClick={() => setViewMode('minimized')}
+            title="Minimize to corner pill"
+            aria-label="Minimize to corner pill"
+          >
+            —
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className={`tht-fab ${reacting ? 'tht-fab-reacting' : ''}`}
+          onClick={() =>
+            setViewMode((current) => (current === 'bubble' ? 'compact' : 'bubble'))
+          }
+          aria-label={`${petState.name} (${MOOD_LABELS[mood]}, ${tabCount} tabs, HP ${petState.hp}/100). Click to toggle panel.`}
+          aria-expanded={isPanelOpen}
+          title={`${petState.name} • ${MOOD_LABELS[mood]} • ${tabCount} tabs • HP ${petState.hp}/100`}
+          style={{
+            position: 'relative',
+            width: `${prefs.petSize}px`,
+            height: `${prefs.petSize}px`,
+            borderRadius: '50%',
+            background: 'radial-gradient(circle at 30% 25%, #162238 0%, #09101d 75%)',
+            border: `2.5px solid ${accentColor}`,
+            boxShadow: `0 8px 24px rgba(0, 0, 0, 0.55), 0 0 14px ${accentColor}44`,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            padding: 0,
+            flexShrink: 0,
+          }}
+        >
+          <PetSprite
+            stage={stage}
+            mood={mood}
+            tabCount={tabCount}
+            hp={petState.hp}
+            size={spriteInsideFab}
+            showSpeechBubble={false}
+            feedBurst={feedBurst}
+          />
+
+          {/* Mini live tab-count badge */}
+          <span
+            style={{
+              position: 'absolute',
+              top: '-3px',
+              right: '-3px',
+              minWidth: '22px',
+              height: '22px',
+              padding: '0 5px',
+              borderRadius: '999px',
+              background: accentColor,
+              color: '#0b0f1a',
+              fontSize: '11px',
+              fontWeight: 900,
+              lineHeight: '22px',
+              textAlign: 'center',
+              boxShadow: '0 2px 6px rgba(0, 0, 0, 0.5)',
+              border: '1.5px solid #0b0f1a',
+              boxSizing: 'border-box',
+            }}
+          >
+            {tabCount > 99 ? '99+' : tabCount}
+          </span>
+        </button>
+      </div>
     </div>
   );
 };

@@ -659,14 +659,14 @@ export default function App() {
 
       <footer className="overlay-toggle-row">
         <div className="overlay-toggle-label">
-          <span className="overlay-toggle-title">Low-HP Corner Overlay</span>
-          <span className="overlay-toggle-sub">Warn on web pages when HP &lt; 40</span>
+          <span className="overlay-toggle-title">Floating Corner Pet</span>
+          <span className="overlay-toggle-sub">Hover Tabby on web pages &amp; react live</span>
         </div>
         <button
           type="button"
           role="switch"
           aria-checked={petState.cornerOverlayEnabled}
-          aria-label="Toggle low-HP corner overlay"
+          aria-label="Toggle floating corner pet"
           className="toggle-switch"
           onClick={() => void handleToggleOverlay()}
         >
