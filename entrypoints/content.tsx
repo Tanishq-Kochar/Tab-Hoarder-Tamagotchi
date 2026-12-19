@@ -31,14 +31,21 @@ interface WidgetPrefs {
   petSize: number;
   panelWidth: number;
   panelHeight: number;
+  posRight: number;
+  posBottom: number;
 }
 
 const WIDGET_PREFS_KEY = 'tabHoarderWidgetPrefs';
 const PET_SIZE_STEPS = [64, 82, 102, 124] as const;
+const EDGE_PADDING = 10;
+const DRAG_THRESHOLD_PX = 4;
+
 const DEFAULT_PREFS: WidgetPrefs = {
   petSize: 82,
   panelWidth: 300,
   panelHeight: 0, // 0 = auto height
+  posRight: 18,
+  posBottom: 18,
 };
 
 const WIDGET_STYLES = `
@@ -62,6 +69,11 @@ const WIDGET_STYLES = `
   .tht-fab:hover {
     transform: scale(1.06);
     animation-play-state: paused;
+  }
+  .tht-fab-dragging {
+    animation: none !important;
+    transform: scale(1.04) !important;
+    cursor: grabbing !important;
   }
   .tht-fab-reacting {
     animation: tht-widget-react 0.45s ease-out !important;
@@ -115,11 +127,8 @@ const WIDGET_STYLES = `
   }
   .tht-resize-grip {
     position: absolute;
-    top: 4px;
-    left: 4px;
     width: 16px;
     height: 16px;
-    cursor: nwse-resize;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -131,6 +140,13 @@ const WIDGET_STYLES = `
   .tht-resize-grip:hover {
     color: #e2e8f0;
     background: rgba(148, 163, 184, 0.16);
+  }
+  .tht-drag-header {
+    cursor: grab;
+    user-select: none;
+  }
+  .tht-drag-header:active {
+    cursor: grabbing;
   }
   .tht-vault-scroll::-webkit-scrollbar {
     width: 5px;
@@ -163,6 +179,20 @@ function sendRuntimeMessage<T>(payload: Record<string, unknown>): Promise<T> {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
+}
+
+function clampPositionToViewport(
+  posRight: number,
+  posBottom: number,
+  footprintW: number,
+  footprintH: number,
+): { posRight: number; posBottom: number } {
+  const maxRight = Math.max(EDGE_PADDING, window.innerWidth - footprintW - EDGE_PADDING);
+  const maxBottom = Math.max(EDGE_PADDING, window.innerHeight - footprintH - EDGE_PADDING);
+  return {
+    posRight: Math.round(clamp(posRight, EDGE_PADDING, maxRight)),
+    posBottom: Math.round(clamp(posBottom, EDGE_PADDING, maxBottom)),
+  };
 }
 
 function extractDomain(rawUrl: string): string {
@@ -217,18 +247,27 @@ const CornerOverlay: React.FC = () => {
   const [dismissed, setDismissed] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('bubble');
   const [prefs, setPrefs] = useState<WidgetPrefs>(DEFAULT_PREFS);
+  const [isDragging, setIsDragging] = useState(false);
   const [notice, setNotice] = useState<BubbleNotice | null>(null);
   const [feedBurst, setFeedBurst] = useState<FeedBurstEvent | null>(null);
   const [reacting, setReacting] = useState(false);
   const [busyAction, setBusyAction] = useState<'zap' | 'purge' | 'tidy' | string | null>(null);
 
   const prevStateRef = useRef<PetState | null>(null);
+  const prefsRef = useRef<WidgetPrefs>(DEFAULT_PREFS);
+  const suppressClickRef = useRef(false);
   const noticeTimerRef = useRef<number | null>(null);
   const burstTimerRef = useRef<number | null>(null);
   const reactTimerRef = useRef<number | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    prefsRef.current = prefs;
+  }, [prefs]);
+
   const persistPrefs = useCallback((next: WidgetPrefs) => {
+    prefsRef.current = next;
     setPrefs(next);
     try {
       if (chrome?.storage?.local) {
@@ -241,32 +280,115 @@ const CornerOverlay: React.FC = () => {
 
   const stepPetSize = useCallback(
     (direction: -1 | 1) => {
-      const currentIdx = PET_SIZE_STEPS.findIndex((s) => s >= prefs.petSize);
+      const current = prefsRef.current;
+      const currentIdx = PET_SIZE_STEPS.findIndex((s) => s >= current.petSize);
       const safeIdx = currentIdx === -1 ? 1 : currentIdx;
       const nextIdx = clamp(safeIdx + direction, 0, PET_SIZE_STEPS.length - 1);
       const nextSize = PET_SIZE_STEPS[nextIdx] ?? DEFAULT_PREFS.petSize;
-      persistPrefs({ ...prefs, petSize: nextSize });
+      const clampedPos = clampPositionToViewport(
+        current.posRight,
+        current.posBottom,
+        nextSize,
+        nextSize,
+      );
+      persistPrefs({ ...current, petSize: nextSize, ...clampedPos });
     },
-    [persistPrefs, prefs],
+    [persistPrefs],
+  );
+
+  /**
+   * Starts a Picture-in-Picture style free drag from the bubble, minimized pill, or panel header.
+   * Uses a small movement threshold so ordinary clicks still trigger toggles cleanly.
+   */
+  const startWidgetDrag = useCallback(
+    (event: React.MouseEvent<HTMLElement>, options: { ignoreButtons?: boolean } = {}) => {
+      if (event.button !== 0) return;
+      if (options.ignoreButtons && (event.target as HTMLElement | null)?.closest('button')) {
+        return;
+      }
+
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const startRight = prefsRef.current.posRight;
+      const startBottom = prefsRef.current.posBottom;
+      const rect = containerRef.current?.getBoundingClientRect();
+      const footprintW = rect?.width ?? prefsRef.current.petSize;
+      const footprintH = rect?.height ?? prefsRef.current.petSize;
+
+      let moved = false;
+      let latestRight = startRight;
+      let latestBottom = startBottom;
+
+      const onMove = (moveEvent: MouseEvent) => {
+        const dx = moveEvent.clientX - startX;
+        const dy = moveEvent.clientY - startY;
+
+        if (!moved && Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) {
+          return;
+        }
+
+        if (!moved) {
+          moved = true;
+          suppressClickRef.current = true;
+          setIsDragging(true);
+        }
+
+        moveEvent.preventDefault();
+        const clamped = clampPositionToViewport(
+          startRight - dx,
+          startBottom - dy,
+          footprintW,
+          footprintH,
+        );
+        latestRight = clamped.posRight;
+        latestBottom = clamped.posBottom;
+
+        setPrefs((current) => ({
+          ...current,
+          posRight: latestRight,
+          posBottom: latestBottom,
+        }));
+      };
+
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        if (moved) {
+          setIsDragging(false);
+          persistPrefs({
+            ...prefsRef.current,
+            posRight: latestRight,
+            posBottom: latestBottom,
+          });
+          window.setTimeout(() => {
+            suppressClickRef.current = false;
+          }, 0);
+        }
+      };
+
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
+    [persistPrefs],
   );
 
   const startPanelResize = useCallback(
-    (event: React.MouseEvent<HTMLDivElement>) => {
+    (event: React.MouseEvent<HTMLDivElement>, horizontalDir: -1 | 1, verticalDir: -1 | 1) => {
       event.preventDefault();
       event.stopPropagation();
 
       const startX = event.clientX;
       const startY = event.clientY;
       const rect = panelRef.current?.getBoundingClientRect();
-      const startWidth = rect?.width ?? (viewMode === 'full' ? 390 : prefs.panelWidth);
+      const startWidth = rect?.width ?? (viewMode === 'full' ? 390 : prefsRef.current.panelWidth);
       const startHeight = rect?.height ?? (viewMode === 'full' ? 460 : 240);
 
       let latestWidth = startWidth;
       let latestHeight = startHeight;
 
       const onMove = (moveEvent: MouseEvent) => {
-        const dx = startX - moveEvent.clientX;
-        const dy = startY - moveEvent.clientY;
+        const dx = (moveEvent.clientX - startX) * horizontalDir;
+        const dy = (moveEvent.clientY - startY) * verticalDir;
         const maxW = Math.min(560, Math.max(300, window.innerWidth - 40));
         const maxH = Math.min(720, Math.max(260, window.innerHeight - 120));
         latestWidth = Math.round(clamp(startWidth + dx, 260, maxW));
@@ -282,7 +404,7 @@ const CornerOverlay: React.FC = () => {
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
         persistPrefs({
-          ...prefs,
+          ...prefsRef.current,
           panelWidth: latestWidth,
           panelHeight: latestHeight,
         });
@@ -291,7 +413,7 @@ const CornerOverlay: React.FC = () => {
       window.addEventListener('mousemove', onMove);
       window.addEventListener('mouseup', onUp);
     },
-    [persistPrefs, prefs, viewMode],
+    [persistPrefs, viewMode],
   );
 
   const triggerReaction = useCallback(() => {
@@ -334,21 +456,51 @@ const CornerOverlay: React.FC = () => {
     [],
   );
 
+  // Keep PiP widget inside the viewport when the browser window resizes
+  useEffect(() => {
+    const handleViewportResize = () => {
+      const current = prefsRef.current;
+      const rect = containerRef.current?.getBoundingClientRect();
+      const clamped = clampPositionToViewport(
+        current.posRight,
+        current.posBottom,
+        rect?.width ?? current.petSize,
+        rect?.height ?? current.petSize,
+      );
+      if (clamped.posRight !== current.posRight || clamped.posBottom !== current.posBottom) {
+        setPrefs((prev) => ({ ...prev, ...clamped }));
+      }
+    };
+
+    window.addEventListener('resize', handleViewportResize);
+    return () => window.removeEventListener('resize', handleViewportResize);
+  }, []);
+
   useEffect(() => {
     let active = true;
 
-    // Load saved widget size preferences
     const loadPrefs = async () => {
       try {
         if (!chrome?.storage?.local) return;
         const result = await chrome.storage.local.get(WIDGET_PREFS_KEY);
         const raw = result?.[WIDGET_PREFS_KEY] as Partial<WidgetPrefs> | undefined;
         if (!active || !raw || typeof raw !== 'object') return;
+        const petSize =
+          typeof raw.petSize === 'number' && Number.isFinite(raw.petSize)
+            ? clamp(raw.petSize, 56, 136)
+            : DEFAULT_PREFS.petSize;
+        const clampedPos = clampPositionToViewport(
+          typeof raw.posRight === 'number' && Number.isFinite(raw.posRight)
+            ? raw.posRight
+            : DEFAULT_PREFS.posRight,
+          typeof raw.posBottom === 'number' && Number.isFinite(raw.posBottom)
+            ? raw.posBottom
+            : DEFAULT_PREFS.posBottom,
+          petSize,
+          petSize,
+        );
         setPrefs({
-          petSize:
-            typeof raw.petSize === 'number' && Number.isFinite(raw.petSize)
-              ? clamp(raw.petSize, 56, 136)
-              : DEFAULT_PREFS.petSize,
+          petSize,
           panelWidth:
             typeof raw.panelWidth === 'number' && Number.isFinite(raw.panelWidth)
               ? clamp(raw.panelWidth, 260, 560)
@@ -357,6 +509,7 @@ const CornerOverlay: React.FC = () => {
             typeof raw.panelHeight === 'number' && Number.isFinite(raw.panelHeight)
               ? clamp(raw.panelHeight, 0, 720)
               : DEFAULT_PREFS.panelHeight,
+          ...clampedPos,
         });
       } catch {
         // Ignore if context is unavailable
@@ -556,23 +709,26 @@ const CornerOverlay: React.FC = () => {
 
   const isPanelOpen = viewMode === 'compact' || viewMode === 'full';
   const isFull = viewMode === 'full';
-  const effectivePanelWidth = isFull
-    ? Math.max(380, prefs.panelWidth)
-    : prefs.panelWidth;
+  const effectivePanelWidth = isFull ? Math.max(380, prefs.panelWidth) : prefs.panelWidth;
   const spriteInsideFab = Math.round(prefs.petSize * 0.72);
   const xpLabelText =
     evolution.nextStageXp !== null
       ? `${evolution.currentXp} / ${evolution.nextStageXp} XP`
       : `${evolution.currentXp} XP (MAX)`;
 
-  // Minimized dock pill mode
+  // Edge-aware orientation so expanding near the top or left side of the screen stays visible
+  const isInTopHalf = prefs.posBottom > window.innerHeight * 0.55;
+  const isInLeftHalf = prefs.posRight > window.innerWidth * 0.55;
+
+  // Minimized dock pill mode (also freely draggable like PiP)
   if (viewMode === 'minimized') {
     return (
       <div
+        ref={containerRef}
         style={{
           position: 'fixed',
-          right: '14px',
-          bottom: '14px',
+          right: `${prefs.posRight}px`,
+          bottom: `${prefs.posBottom}px`,
           zIndex: 2147483647,
           fontFamily: '"Courier New", Courier, monospace',
           pointerEvents: 'none',
@@ -582,8 +738,12 @@ const CornerOverlay: React.FC = () => {
         <button
           type="button"
           className="tht-pop-in tht-mini-btn"
-          onClick={() => setViewMode('bubble')}
-          title={`Restore ${petState.name} (${MOOD_LABELS[mood]}, ${tabCount} tabs)`}
+          onMouseDown={(e) => startWidgetDrag(e)}
+          onClick={() => {
+            if (suppressClickRef.current) return;
+            setViewMode('bubble');
+          }}
+          title={`Drag to move · Click to restore ${petState.name} (${MOOD_LABELS[mood]}, ${tabCount} tabs)`}
           aria-label={`Restore ${petState.name} corner pet`}
           style={{
             pointerEvents: 'auto',
@@ -598,7 +758,8 @@ const CornerOverlay: React.FC = () => {
             fontFamily: 'inherit',
             fontSize: '11px',
             fontWeight: 800,
-            cursor: 'pointer',
+            cursor: isDragging ? 'grabbing' : 'grab',
+            userSelect: 'none',
             boxShadow: '0 6px 18px rgba(0, 0, 0, 0.5)',
           }}
         >
@@ -619,14 +780,15 @@ const CornerOverlay: React.FC = () => {
 
   return (
     <div
+      ref={containerRef}
       style={{
         position: 'fixed',
-        right: '18px',
-        bottom: '18px',
+        right: `${prefs.posRight}px`,
+        bottom: `${prefs.posBottom}px`,
         zIndex: 2147483647,
         display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'flex-end',
+        flexDirection: isInTopHalf ? 'column-reverse' : 'column',
+        alignItems: isInLeftHalf ? 'flex-start' : 'flex-end',
         gap: '10px',
         fontFamily: '"Courier New", Courier, monospace',
         pointerEvents: 'none',
@@ -679,20 +841,29 @@ const CornerOverlay: React.FC = () => {
           <div
             style={{
               position: 'absolute',
-              bottom: '-6px',
-              right: `${Math.round(prefs.petSize / 2) - 5}px`,
+              ...(isInTopHalf ? { top: '-6px' } : { bottom: '-6px' }),
+              ...(isInLeftHalf
+                ? { left: `${Math.round(prefs.petSize / 2) - 5}px` }
+                : { right: `${Math.round(prefs.petSize / 2) - 5}px` }),
               width: '9px',
               height: '9px',
               background: '#0b0f1a',
-              borderRight: `2px solid ${noticeBorder}`,
-              borderBottom: `2px solid ${noticeBorder}`,
+              ...(isInTopHalf
+                ? {
+                    borderLeft: `2px solid ${noticeBorder}`,
+                    borderTop: `2px solid ${noticeBorder}`,
+                  }
+                : {
+                    borderRight: `2px solid ${noticeBorder}`,
+                    borderBottom: `2px solid ${noticeBorder}`,
+                  }),
               transform: 'rotate(45deg)',
             }}
           />
         </div>
       )}
 
-      {/* Expandable & Resizable Panel (Compact or Full Mode) */}
+      {/* Expandable, Resizable & Draggable PiP Panel (Compact or Full Mode) */}
       {isPanelOpen && (
         <div
           ref={panelRef}
@@ -719,27 +890,45 @@ const CornerOverlay: React.FC = () => {
             boxSizing: 'border-box',
           }}
         >
-          {/* Top-left drag-to-resize grip */}
+          {/* Corner drag-to-resize grip (adapts to left/right & top/bottom half) */}
           <div
             className="tht-resize-grip"
-            onMouseDown={startPanelResize}
+            onMouseDown={(e) =>
+              startPanelResize(e, isInLeftHalf ? 1 : -1, isInTopHalf ? 1 : -1)
+            }
             title="Drag corner to resize panel"
             aria-label="Drag to resize panel"
+            style={{
+              ...(isInTopHalf ? { bottom: '4px' } : { top: '4px' }),
+              ...(isInLeftHalf ? { right: '4px' } : { left: '4px' }),
+              cursor:
+                isInLeftHalf === isInTopHalf ? 'nwse-resize' : 'nesw-resize',
+            }}
           >
-            ↖
+            {isInLeftHalf ? (isInTopHalf ? '↘' : '↗') : isInTopHalf ? '↙' : '↖'}
           </div>
 
-          {/* Header row with size, expand, minimize, hide controls */}
+          {/* Draggable header bar with size, expand, minimize, hide controls */}
           <div
+            className="tht-drag-header"
+            onMouseDown={(e) => startWidgetDrag(e, { ignoreButtons: true })}
+            title="Drag header to move anywhere on screen"
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: '6px',
-              paddingLeft: '14px',
+              paddingLeft: isInLeftHalf || isInTopHalf ? '0px' : '14px',
+              paddingRight: isInLeftHalf && !isInTopHalf ? '14px' : '0px',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+              <span
+                aria-hidden="true"
+                style={{ color: '#64748b', fontSize: '12px', letterSpacing: '-1px' }}
+              >
+                ⋮⋮
+              </span>
               <span style={{ fontSize: '13px', fontWeight: 900, color: '#f8fafc' }}>
                 {petState.name}
               </span>
@@ -795,8 +984,8 @@ const CornerOverlay: React.FC = () => {
                 type="button"
                 className="tht-icon-btn"
                 onClick={() => setViewMode('minimized')}
-                title="Minimize to corner pill"
-                aria-label="Minimize to corner pill"
+                title="Minimize to pill"
+                aria-label="Minimize to pill"
               >
                 —
               </button>
@@ -1074,12 +1263,13 @@ const CornerOverlay: React.FC = () => {
         </div>
       )}
 
-      {/* Floating Tamagotchi Bubble + hover quick-controls (resize & minimize) */}
+      {/* Draggable Floating Tamagotchi Bubble + hover quick-controls */}
       <div
         className="tht-fab-wrap"
         style={{
           position: 'relative',
           display: 'flex',
+          flexDirection: isInLeftHalf ? 'row-reverse' : 'row',
           alignItems: 'center',
           gap: '6px',
           pointerEvents: 'auto',
@@ -1130,8 +1320,8 @@ const CornerOverlay: React.FC = () => {
             type="button"
             className="tht-icon-btn"
             onClick={() => setViewMode('minimized')}
-            title="Minimize to corner pill"
-            aria-label="Minimize to corner pill"
+            title="Minimize to pill"
+            aria-label="Minimize to pill"
           >
             —
           </button>
@@ -1139,13 +1329,15 @@ const CornerOverlay: React.FC = () => {
 
         <button
           type="button"
-          className={`tht-fab ${reacting ? 'tht-fab-reacting' : ''}`}
-          onClick={() =>
-            setViewMode((current) => (current === 'bubble' ? 'compact' : 'bubble'))
-          }
-          aria-label={`${petState.name} (${MOOD_LABELS[mood]}, ${tabCount} tabs, HP ${petState.hp}/100). Click to toggle panel.`}
+          className={`tht-fab ${reacting ? 'tht-fab-reacting' : ''} ${isDragging ? 'tht-fab-dragging' : ''}`}
+          onMouseDown={(e) => startWidgetDrag(e)}
+          onClick={() => {
+            if (suppressClickRef.current) return;
+            setViewMode((current) => (current === 'bubble' ? 'compact' : 'bubble'));
+          }}
+          aria-label={`${petState.name} (${MOOD_LABELS[mood]}, ${tabCount} tabs, HP ${petState.hp}/100). Drag to move or click to toggle panel.`}
           aria-expanded={isPanelOpen}
-          title={`${petState.name} • ${MOOD_LABELS[mood]} • ${tabCount} tabs • HP ${petState.hp}/100`}
+          title={`Drag to move · Click to toggle panel · ${petState.name} (${MOOD_LABELS[mood]}, ${tabCount} tabs)`}
           style={{
             position: 'relative',
             width: `${prefs.petSize}px`,
@@ -1157,7 +1349,8 @@ const CornerOverlay: React.FC = () => {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            cursor: 'pointer',
+            cursor: isDragging ? 'grabbing' : 'grab',
+            userSelect: 'none',
             padding: 0,
             flexShrink: 0,
           }}
