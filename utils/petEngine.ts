@@ -1,6 +1,264 @@
 export type PetMood = 'happy' | 'sweating' | 'sick' | 'critical';
 
-export type EvolutionStage = 'Pixel Egg' | 'Sproutling' | 'Tab Dragon';
+export type EvolutionStage =
+  | 'Pixel Egg'
+  | 'Sproutling'
+  | 'Tab Dragon'
+  | 'Cyber Phoenix'
+  | 'Cosmic Leviathan'
+  | 'Astral Emperor';
+
+export type PetAvatarId =
+  | 'classic'
+  | 'neko'
+  | 'capybara'
+  | 'shiba'
+  | 'axolotl'
+  | 'bot'
+  | 'ghost'
+  | 'fox'
+  | 'alien'
+  | 'mecha'
+  | 'custom';
+
+export type PetAccessoryId =
+  | 'none'
+  | 'crown'
+  | 'wizard'
+  | 'sunglasses'
+  | 'headphones'
+  | 'beanie'
+  | 'halo'
+  | 'party'
+  | 'bandana'
+  | 'tophat'
+  | 'visor'
+  | 'aura';
+
+export type PetPaletteId =
+  | 'default'
+  | 'sakura'
+  | 'cyber'
+  | 'golden'
+  | 'midnight'
+  | 'matcha'
+  | 'crimson'
+  | 'frost'
+  | 'obsidian';
+
+export type PetThemeId =
+  | 'arcade'
+  | 'starfield'
+  | 'matrix'
+  | 'sunset'
+  | 'forest'
+  | 'aurora'
+  | 'volcano'
+  | 'nebula';
+
+export interface PetCustomization {
+  avatar: PetAvatarId;
+  accessory: PetAccessoryId;
+  palette: PetPaletteId;
+  theme: PetThemeId;
+}
+
+export interface SpeciesLoadout {
+  accessory: PetAccessoryId;
+  palette: PetPaletteId;
+  theme: PetThemeId;
+}
+
+export interface LevelInfo {
+  level: number;
+  currentXp: number;
+  levelMinXp: number;
+  nextLevelXp: number;
+  progressPercent: number;
+}
+
+export const LEVEL_XP_THRESHOLDS = [
+  0, // Lv 1
+  50, // Lv 2
+  120, // Lv 3
+  220, // Lv 4
+  350, // Lv 5
+  500, // Lv 6
+  700, // Lv 7
+  950, // Lv 8
+  1250, // Lv 9
+  1600, // Lv 10
+  2000, // Lv 11
+  2500, // Lv 12
+  3100, // Lv 13
+  3800, // Lv 14
+  4600, // Lv 15
+  5500, // Lv 16
+  6500, // Lv 17
+  7600, // Lv 18
+  8800, // Lv 19
+  10000, // Lv 20
+] as const;
+
+export const CUSTOM_DESIGNER_MIN_LEVEL = 5;
+export const CUSTOM_GRID_SIZE = 12;
+
+export const PET_AVATARS: { id: PetAvatarId; label: string; emoji: string; minLevel: number }[] = [
+  { id: 'classic', label: 'Classic', emoji: '🐉', minLevel: 1 },
+  { id: 'neko', label: 'Neko', emoji: '🐱', minLevel: 2 },
+  { id: 'shiba', label: 'Shiba', emoji: '🐕', minLevel: 4 },
+  { id: 'custom', label: 'Custom', emoji: '✏️', minLevel: CUSTOM_DESIGNER_MIN_LEVEL },
+  { id: 'capybara', label: 'Capybara', emoji: '🍊', minLevel: 6 },
+  { id: 'axolotl', label: 'Axolotl', emoji: '🦎', minLevel: 8 },
+  { id: 'bot', label: 'Robo', emoji: '🤖', minLevel: 10 },
+  { id: 'ghost', label: 'Ghost', emoji: '👻', minLevel: 12 },
+  { id: 'fox', label: 'Kitsune', emoji: '🦊', minLevel: 14 },
+  { id: 'alien', label: 'Cosmo', emoji: '👽', minLevel: 17 },
+  { id: 'mecha', label: 'Mecha', emoji: '🦾', minLevel: 20 },
+];
+
+export const PET_ACCESSORIES: {
+  id: PetAccessoryId;
+  label: string;
+  emoji: string;
+  minLevel: number;
+}[] = [
+  { id: 'none', label: 'None', emoji: '∅', minLevel: 1 },
+  { id: 'beanie', label: 'Beanie', emoji: '🧶', minLevel: 2 },
+  { id: 'party', label: 'Party', emoji: '🎉', minLevel: 3 },
+  { id: 'sunglasses', label: 'Shades', emoji: '🕶', minLevel: 5 },
+  { id: 'headphones', label: 'Headset', emoji: '🎧', minLevel: 7 },
+  { id: 'crown', label: 'Crown', emoji: '👑', minLevel: 9 },
+  { id: 'wizard', label: 'Wizard', emoji: '🧙', minLevel: 11 },
+  { id: 'halo', label: 'Halo', emoji: '😇', minLevel: 12 },
+  { id: 'bandana', label: 'Ninja', emoji: '🥷', minLevel: 13 },
+  { id: 'tophat', label: 'Top Hat', emoji: '🎩', minLevel: 15 },
+  { id: 'visor', label: 'Visor', emoji: '🥽', minLevel: 18 },
+  { id: 'aura', label: 'Galaxy', emoji: '✨', minLevel: 20 },
+];
+
+export const PET_PALETTES: {
+  id: PetPaletteId;
+  label: string;
+  swatch: string;
+  minLevel: number;
+}[] = [
+  { id: 'default', label: 'Original', swatch: '#14b8a6', minLevel: 1 },
+  { id: 'matcha', label: 'Matcha', swatch: '#84cc16', minLevel: 2 },
+  { id: 'sakura', label: 'Sakura', swatch: '#f472b6', minLevel: 4 },
+  { id: 'cyber', label: 'Cyber', swatch: '#22d3ee', minLevel: 6 },
+  { id: 'midnight', label: 'Midnight', swatch: '#a855f7', minLevel: 8 },
+  { id: 'golden', label: 'Golden', swatch: '#facc15', minLevel: 10 },
+  { id: 'crimson', label: 'Crimson', swatch: '#ef4444', minLevel: 13 },
+  { id: 'frost', label: 'Frost', swatch: '#38bdf8', minLevel: 16 },
+  { id: 'obsidian', label: 'Obsidian', swatch: '#475569', minLevel: 19 },
+];
+
+export const PET_THEMES: {
+  id: PetThemeId;
+  label: string;
+  background: string;
+  minLevel: number;
+}[] = [
+  {
+    id: 'arcade',
+    label: 'Arcade',
+    background: 'radial-gradient(circle at 50% 62%, #13283d 0%, #09131c 75%)',
+    minLevel: 1,
+  },
+  {
+    id: 'forest',
+    label: 'Cozy',
+    background: 'radial-gradient(circle at 50% 45%, #14532d 0%, #071912 78%)',
+    minLevel: 3,
+  },
+  {
+    id: 'starfield',
+    label: 'Starry',
+    background: 'radial-gradient(circle at 30% 25%, #1e1b4b 0%, #090d1f 70%)',
+    minLevel: 5,
+  },
+  {
+    id: 'matrix',
+    label: 'Cyber',
+    background: 'radial-gradient(circle at 50% 40%, #064e3b 0%, #041518 75%)',
+    minLevel: 7,
+  },
+  {
+    id: 'sunset',
+    label: 'Vapor',
+    background: 'linear-gradient(180deg, #2e1065 0%, #701a75 55%, #1e1b4b 100%)',
+    minLevel: 9,
+  },
+  {
+    id: 'aurora',
+    label: 'Aurora',
+    background: 'linear-gradient(155deg, #0f766e 0%, #1e1b4b 55%, #4c1d95 100%)',
+    minLevel: 14,
+  },
+  {
+    id: 'volcano',
+    label: 'Magma',
+    background: 'radial-gradient(circle at 50% 75%, #991b1b 0%, #450a0a 48%, #090d16 90%)',
+    minLevel: 16,
+  },
+  {
+    id: 'nebula',
+    label: 'Nebula',
+    background: 'radial-gradient(circle at 30% 30%, #86198f 0%, #312e81 48%, #070b18 90%)',
+    minLevel: 19,
+  },
+];
+
+export const DEFAULT_CUSTOMIZATION: PetCustomization = {
+  avatar: 'classic',
+  accessory: 'none',
+  palette: 'default',
+  theme: 'arcade',
+};
+
+/**
+ * Computes the pet's current RPG level and XP progress toward the next level.
+ */
+export function computeLevelInfo(xp: number): LevelInfo {
+  const safeXp = Number.isFinite(xp) ? Math.max(0, Math.floor(xp)) : 0;
+  const maxTableIndex = LEVEL_XP_THRESHOLDS.length - 1;
+  const maxTableXp = LEVEL_XP_THRESHOLDS[maxTableIndex]!;
+
+  if (safeXp >= maxTableXp) {
+    const extraLevels = Math.floor((safeXp - maxTableXp) / 1000);
+    const level = LEVEL_XP_THRESHOLDS.length + extraLevels;
+    const levelMinXp = maxTableXp + extraLevels * 1000;
+    const nextLevelXp = levelMinXp + 1000;
+    return {
+      level,
+      currentXp: safeXp,
+      levelMinXp,
+      nextLevelXp,
+      progressPercent: Math.round(((safeXp - levelMinXp) / 1000) * 100),
+    };
+  }
+
+  let idx = 0;
+  while (idx < maxTableIndex && safeXp >= LEVEL_XP_THRESHOLDS[idx + 1]!) {
+    idx += 1;
+  }
+
+  const levelMinXp = LEVEL_XP_THRESHOLDS[idx]!;
+  const nextLevelXp = LEVEL_XP_THRESHOLDS[idx + 1]!;
+  const span = Math.max(1, nextLevelXp - levelMinXp);
+  return {
+    level: idx + 1,
+    currentXp: safeXp,
+    levelMinXp,
+    nextLevelXp,
+    progressPercent: Math.round(((safeXp - levelMinXp) / span) * 100),
+  };
+}
+
+export function isItemUnlocked(minLevel: number, xp: number): boolean {
+  return computeLevelInfo(xp).level >= minLevel;
+}
 
 export interface CryoVaultEntry {
   id: string;
@@ -24,6 +282,9 @@ export interface PetState {
   lastKnownTabCount: number;
   duplicateCount: number;
   cryoVault: CryoVaultEntry[];
+  customization: PetCustomization;
+  speciesLoadouts: Partial<Record<PetAvatarId, SpeciesLoadout>>;
+  customSprite: string[];
 }
 
 export interface StaleTabInfo {
@@ -101,6 +362,38 @@ export const MOOD_LABELS: Record<PetMood, string> = {
   critical: 'CRITICAL',
 };
 
+export function createDefaultCustomSprite(): string[] {
+  // Cute 12x12 starter pixel blob so Custom avatar looks great right away
+  const rows = [
+    '....cccc....',
+    '..cccccccc..',
+    '.cccccccccc.',
+    '.ccwccccwcc.',
+    '.cckcccckcc.',
+    '.cccccccccc.',
+    '.ccpccccpcc.',
+    '.cccckkcccc.',
+    '..cccccccc..',
+    '..cc....cc..',
+    '..cc....cc..',
+    '............',
+  ];
+  const colorMap: Record<string, string> = {
+    '.': '',
+    c: '#38bdf8',
+    w: '#ffffff',
+    k: '#0f172a',
+    p: '#fb7185',
+  };
+  const cells: string[] = [];
+  for (const row of rows) {
+    for (const ch of row) {
+      cells.push(colorMap[ch] ?? '');
+    }
+  }
+  return cells;
+}
+
 export function createDefaultPetState(now = Date.now()): PetState {
   return {
     name: 'Tabby',
@@ -115,6 +408,9 @@ export function createDefaultPetState(now = Date.now()): PetState {
     lastKnownTabCount: 0,
     duplicateCount: 0,
     cryoVault: [],
+    customization: { ...DEFAULT_CUSTOMIZATION },
+    speciesLoadouts: {},
+    customSprite: createDefaultCustomSprite(),
   };
 }
 
@@ -146,6 +442,9 @@ export function computeMood(hp: number, openTabCount: number): PetMood {
 
 export function computeEvolutionStage(xp: number): EvolutionStage {
   const safeXp = Number.isFinite(xp) ? xp : 0;
+  if (safeXp >= 10000) return 'Astral Emperor';
+  if (safeXp >= 2500) return 'Cosmic Leviathan';
+  if (safeXp >= 1200) return 'Cyber Phoenix';
   if (safeXp >= 500) return 'Tab Dragon';
   if (safeXp >= 100) return 'Sproutling';
   return 'Pixel Egg';
@@ -153,14 +452,44 @@ export function computeEvolutionStage(xp: number): EvolutionStage {
 
 export function computeEvolutionProgress(xp: number): EvolutionProgress {
   const safeXp = Number.isFinite(xp) ? Math.max(0, Math.floor(xp)) : 0;
+  if (safeXp >= 10000) {
+    return {
+      stage: 'Astral Emperor',
+      nextStage: null,
+      currentXp: safeXp,
+      stageMinXp: 10000,
+      nextStageXp: null,
+      progressPercent: 100,
+    };
+  }
+  if (safeXp >= 2500) {
+    return {
+      stage: 'Cosmic Leviathan',
+      nextStage: 'Astral Emperor',
+      currentXp: safeXp,
+      stageMinXp: 2500,
+      nextStageXp: 10000,
+      progressPercent: Math.round(((safeXp - 2500) / 7500) * 100),
+    };
+  }
+  if (safeXp >= 1200) {
+    return {
+      stage: 'Cyber Phoenix',
+      nextStage: 'Cosmic Leviathan',
+      currentXp: safeXp,
+      stageMinXp: 1200,
+      nextStageXp: 2500,
+      progressPercent: Math.round(((safeXp - 1200) / 1300) * 100),
+    };
+  }
   if (safeXp >= 500) {
     return {
       stage: 'Tab Dragon',
-      nextStage: null,
+      nextStage: 'Cyber Phoenix',
       currentXp: safeXp,
       stageMinXp: 500,
-      nextStageXp: null,
-      progressPercent: 100,
+      nextStageXp: 1200,
+      progressPercent: Math.round(((safeXp - 500) / 700) * 100),
     };
   }
   if (safeXp >= 100) {
@@ -455,6 +784,71 @@ function sanitizeCryoVault(raw: unknown): CryoVaultEntry[] {
   return entries;
 }
 
+const VALID_AVATARS = new Set<string>(PET_AVATARS.map((a) => a.id));
+const VALID_ACCESSORIES = new Set<string>(PET_ACCESSORIES.map((a) => a.id));
+const VALID_PALETTES = new Set<string>(PET_PALETTES.map((p) => p.id));
+const VALID_THEMES = new Set<string>(PET_THEMES.map((t) => t.id));
+
+function sanitizeCustomization(raw: unknown): PetCustomization {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_CUSTOMIZATION };
+  }
+  const obj = raw as Partial<PetCustomization>;
+  return {
+    avatar:
+      typeof obj.avatar === 'string' && VALID_AVATARS.has(obj.avatar)
+        ? (obj.avatar as PetAvatarId)
+        : DEFAULT_CUSTOMIZATION.avatar,
+    accessory:
+      typeof obj.accessory === 'string' && VALID_ACCESSORIES.has(obj.accessory)
+        ? (obj.accessory as PetAccessoryId)
+        : DEFAULT_CUSTOMIZATION.accessory,
+    palette:
+      typeof obj.palette === 'string' && VALID_PALETTES.has(obj.palette)
+        ? (obj.palette as PetPaletteId)
+        : DEFAULT_CUSTOMIZATION.palette,
+    theme:
+      typeof obj.theme === 'string' && VALID_THEMES.has(obj.theme)
+        ? (obj.theme as PetThemeId)
+        : DEFAULT_CUSTOMIZATION.theme,
+  };
+}
+
+function sanitizeSpeciesLoadouts(
+  raw: unknown,
+): Partial<Record<PetAvatarId, SpeciesLoadout>> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const clean: Partial<Record<PetAvatarId, SpeciesLoadout>> = {};
+  for (const [speciesId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!VALID_AVATARS.has(speciesId) || !value || typeof value !== 'object') continue;
+    const item = value as Partial<SpeciesLoadout>;
+    clean[speciesId as PetAvatarId] = {
+      accessory:
+        typeof item.accessory === 'string' && VALID_ACCESSORIES.has(item.accessory)
+          ? (item.accessory as PetAccessoryId)
+          : DEFAULT_CUSTOMIZATION.accessory,
+      palette:
+        typeof item.palette === 'string' && VALID_PALETTES.has(item.palette)
+          ? (item.palette as PetPaletteId)
+          : DEFAULT_CUSTOMIZATION.palette,
+      theme:
+        typeof item.theme === 'string' && VALID_THEMES.has(item.theme)
+          ? (item.theme as PetThemeId)
+          : DEFAULT_CUSTOMIZATION.theme,
+    };
+  }
+  return clean;
+}
+
+function sanitizeCustomSprite(raw: unknown): string[] {
+  const expectedLen = CUSTOM_GRID_SIZE * CUSTOM_GRID_SIZE;
+  if (!Array.isArray(raw) || raw.length !== expectedLen) {
+    return createDefaultCustomSprite();
+  }
+  const hexPattern = /^#[0-9a-fA-F]{3,8}$/;
+  return raw.map((cell) => (typeof cell === 'string' && hexPattern.test(cell) ? cell : ''));
+}
+
 function sanitizeTabLastActive(raw: unknown): Record<string, number> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const clean: Record<string, number> = {};
@@ -559,6 +953,9 @@ export async function loadPetState(): Promise<PetState> {
         ? Math.max(0, Math.floor(raw.duplicateCount))
         : defaults.duplicateCount,
     cryoVault: sanitizeCryoVault(raw.cryoVault),
+    customization: sanitizeCustomization(raw.customization),
+    speciesLoadouts: sanitizeSpeciesLoadouts(raw.speciesLoadouts),
+    customSprite: sanitizeCustomSprite(raw.customSprite),
   };
 }
 
@@ -1167,6 +1564,155 @@ export async function setSoundEnabled(enabled: boolean): Promise<PetState> {
     const nextState: PetState = {
       ...state,
       soundEnabled: enabled,
+    };
+    await savePetState(nextState);
+    return nextState;
+  });
+}
+
+/**
+ * Updates pet name and/or visual customization (avatar, accessory, palette, theme)
+ * inside the serialized mutation queue. Enforces level unlock requirements and
+ * preserves per-species accessory/skin/theme loadouts when switching avatars.
+ */
+export async function updatePetCustomization(patch: {
+  name?: string;
+  avatar?: PetAvatarId;
+  accessory?: PetAccessoryId;
+  palette?: PetPaletteId;
+  theme?: PetThemeId;
+}): Promise<PetState> {
+  return enqueueMutation(async () => {
+    const state = await loadPetState();
+    const level = computeLevelInfo(state.xp).level;
+
+    const cleanName =
+      typeof patch.name === 'string' && patch.name.trim()
+        ? patch.name.trim().slice(0, 16)
+        : state.name;
+
+    // Persist current species loadout before any switch
+    const nextLoadouts: Partial<Record<PetAvatarId, SpeciesLoadout>> = {
+      ...state.speciesLoadouts,
+      [state.customization.avatar]: {
+        accessory: state.customization.accessory,
+        palette: state.customization.palette,
+        theme: state.customization.theme,
+      },
+    };
+
+    // Determine target avatar (only allow switching if unlocked for current level)
+    let nextAvatar = state.customization.avatar;
+    if (patch.avatar !== undefined) {
+      const avatarMeta = PET_AVATARS.find((a) => a.id === patch.avatar);
+      if (avatarMeta && level >= avatarMeta.minLevel) {
+        nextAvatar = patch.avatar;
+      }
+    }
+
+    // Restore saved loadout for the target species when switching avatars
+    const baseForSpecies: SpeciesLoadout =
+      nextAvatar !== state.customization.avatar
+        ? (nextLoadouts[nextAvatar] ?? {
+            accessory: DEFAULT_CUSTOMIZATION.accessory,
+            palette: DEFAULT_CUSTOMIZATION.palette,
+            theme: DEFAULT_CUSTOMIZATION.theme,
+          })
+        : {
+            accessory: state.customization.accessory,
+            palette: state.customization.palette,
+            theme: state.customization.theme,
+          };
+
+    let nextAccessory = baseForSpecies.accessory;
+    if (patch.accessory !== undefined) {
+      const meta = PET_ACCESSORIES.find((a) => a.id === patch.accessory);
+      if (meta && level >= meta.minLevel) {
+        nextAccessory = patch.accessory;
+      }
+    }
+
+    let nextPalette = baseForSpecies.palette;
+    if (patch.palette !== undefined) {
+      const meta = PET_PALETTES.find((p) => p.id === patch.palette);
+      if (meta && level >= meta.minLevel) {
+        nextPalette = patch.palette;
+      }
+    }
+
+    let nextTheme = baseForSpecies.theme;
+    if (patch.theme !== undefined) {
+      const meta = PET_THEMES.find((t) => t.id === patch.theme);
+      if (meta && level >= meta.minLevel) {
+        nextTheme = patch.theme;
+      }
+    }
+
+    const nextCustomization = sanitizeCustomization({
+      avatar: nextAvatar,
+      accessory: nextAccessory,
+      palette: nextPalette,
+      theme: nextTheme,
+    });
+
+    // Keep the target species' saved loadout up to date
+    nextLoadouts[nextCustomization.avatar] = {
+      accessory: nextCustomization.accessory,
+      palette: nextCustomization.palette,
+      theme: nextCustomization.theme,
+    };
+
+    const nextState: PetState = {
+      ...state,
+      name: cleanName,
+      customization: nextCustomization,
+      speciesLoadouts: nextLoadouts,
+    };
+    await savePetState(nextState);
+    return nextState;
+  });
+}
+
+/**
+ * Saves a user-drawn 12x12 pixel sprite (unlocked at `CUSTOM_DESIGNER_MIN_LEVEL`)
+ * and optionally equips the `custom` avatar immediately.
+ */
+export async function saveCustomSprite(
+  cells: string[],
+  equipNow = true,
+): Promise<PetState> {
+  return enqueueMutation(async () => {
+    const state = await loadPetState();
+    const level = computeLevelInfo(state.xp).level;
+    if (level < CUSTOM_DESIGNER_MIN_LEVEL) {
+      return state;
+    }
+
+    const sanitized = sanitizeCustomSprite(cells);
+    const nextLoadouts = {
+      ...state.speciesLoadouts,
+      [state.customization.avatar]: {
+        accessory: state.customization.accessory,
+        palette: state.customization.palette,
+        theme: state.customization.theme,
+      },
+    };
+
+    const customLoadout = nextLoadouts.custom ?? {
+      accessory: DEFAULT_CUSTOMIZATION.accessory,
+      palette: DEFAULT_CUSTOMIZATION.palette,
+      theme: DEFAULT_CUSTOMIZATION.theme,
+    };
+
+    const nextCustomization = equipNow
+      ? sanitizeCustomization({ avatar: 'custom', ...customLoadout })
+      : state.customization;
+
+    const nextState: PetState = {
+      ...state,
+      customSprite: sanitized,
+      customization: nextCustomization,
+      speciesLoadouts: nextLoadouts,
     };
     await savePetState(nextState);
     return nextState;

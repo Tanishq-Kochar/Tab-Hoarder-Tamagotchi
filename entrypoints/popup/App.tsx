@@ -1,12 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PetSprite, type FeedBurstEvent } from '../../components/PetSprite';
+import { CustomPetDesigner } from '../../components/CustomPetDesigner';
 import {
+  CUSTOM_DESIGNER_MIN_LEVEL,
   MOOD_COLORS,
   MOOD_LABELS,
+  PET_ACCESSORIES,
+  PET_AVATARS,
+  PET_PALETTES,
+  PET_THEMES,
   STORAGE_KEY,
   closeSingleStaleTab,
   computeEvolutionProgress,
   computeEvolutionStage,
+  computeLevelInfo,
   computeMood,
   createDefaultPetState,
   formatLocalDateKey,
@@ -15,12 +22,18 @@ import {
   getStaleTabs,
   loadPetState,
   purgeStaleTabs,
+  saveCustomSprite,
   setCornerOverlayEnabled,
   setSoundEnabled,
   syncTabsAndBadge,
+  updatePetCustomization,
   type CryoVaultEntry,
   type GroupByDomainResult,
+  type PetAccessoryId,
+  type PetAvatarId,
+  type PetPaletteId,
   type PetState,
+  type PetThemeId,
   type ReviveResult,
   type StaleTabInfo,
   type ZapResult,
@@ -130,7 +143,10 @@ export default function App() {
   const [isZapping, setIsZapping] = useState(false);
   const [isTidying, setIsTidying] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
+  const [activePanel, setActivePanel] = useState<'hud' | 'guide' | 'customize' | 'designer'>(
+    'hud',
+  );
+  const [nameDraft, setNameDraft] = useState('Tabby');
   const [feedBurst, setFeedBurst] = useState<FeedBurstEvent | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const burstTimerRef = useRef<number | null>(null);
@@ -176,6 +192,7 @@ export default function App() {
       }
 
       setPetState(state);
+      setNameDraft(state.name);
       setTabCount(tabs.length);
       setStaleTabs(getStaleTabs(tabs, state.tabLastActive, now));
       setOldestTab(getOldestUntouchedTab(tabs, state.tabLastActive, now));
@@ -436,10 +453,65 @@ export default function App() {
     }
   };
 
+  const handleCustomize = async (patch: {
+    name?: string;
+    avatar?: PetAvatarId;
+    accessory?: PetAccessoryId;
+    palette?: PetPaletteId;
+    theme?: PetThemeId;
+  }) => {
+    try {
+      const updated = await updatePetCustomization(patch);
+      setPetState(updated);
+      setNameDraft(updated.name);
+      playFeedChime(updated.soundEnabled);
+      if (patch.name !== undefined) {
+        showToast(`Renamed your pet to "${updated.name}"!`);
+      }
+    } catch {
+      showToast('Could not save customization.');
+    }
+  };
+
+  const handleSaveCustomDesign = async (cells: string[]) => {
+    try {
+      const updated = await saveCustomSprite(cells, true);
+      setPetState(updated);
+      playEvolutionFanfare(updated.soundEnabled);
+      setActivePanel('hud');
+      showToast('Custom Tamagotchi saved & equipped! ✏️');
+    } catch {
+      showToast('Could not save custom design.');
+    }
+  };
+
+  const handlePetHeadpat = () => {
+    const reactions = [
+      `${petState.name} purrs happily! ♥`,
+      `Hehe, that tickles! ♥`,
+      `${petState.name} loves the headpats!`,
+      `Best tab buddy ever! ♥`,
+    ];
+    const line = reactions[Math.floor(Math.random() * reactions.length)] ?? reactions[0]!;
+    setFeedBurst({ id: Date.now() + Math.random(), label: '♥ PAT!' });
+    if (burstTimerRef.current !== null) {
+      window.clearTimeout(burstTimerRef.current);
+    }
+    burstTimerRef.current = window.setTimeout(() => {
+      setFeedBurst(null);
+      burstTimerRef.current = null;
+    }, 1150);
+    playFeedChime(petState.soundEnabled);
+    showToast(line);
+  };
+
   const mood = computeMood(petState.hp, tabCount);
   const moodColor = MOOD_COLORS[mood];
   const evolution = computeEvolutionProgress(petState.xp);
+  const levelInfo = computeLevelInfo(petState.xp);
   const topGraveyard = staleTabs.slice(0, 5);
+  const activeTheme =
+    PET_THEMES.find((t) => t.id === petState.customization.theme) ?? PET_THEMES[0]!;
 
   const xpLabelText =
     evolution.nextStageXp !== null
@@ -450,8 +522,22 @@ export default function App() {
     <main className="hud-shell">
       <header className="hud-header">
         <div className="hud-header-top">
-          <span className="pet-name">{petState.name}</span>
-          <span className="stage-badge">{evolution.stage}</span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', minWidth: 0 }}>
+            <span className="pet-name">{petState.name}</span>
+            <button
+              type="button"
+              className="rename-inline-btn"
+              onClick={() => setActivePanel('customize')}
+              title="Rename your pet & customize"
+              aria-label="Rename your pet"
+            >
+              ✎
+            </button>
+          </div>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <span className="level-badge">LV.{levelInfo.level}</span>
+            <span className="stage-badge">{evolution.stage}</span>
+          </div>
         </div>
         <div className="hud-stats-row">
           <span className="stat-chip stat-chip-xp">★ {petState.xp} XP</span>
@@ -464,13 +550,35 @@ export default function App() {
             </span>
             <button
               type="button"
-              className={`guide-toggle-btn ${guideOpen ? 'guide-active' : ''}`}
-              onClick={() => setGuideOpen((prev) => !prev)}
-              aria-label={guideOpen ? 'Close Tabby Care Guide' : 'Open Tabby Care Guide'}
-              aria-pressed={guideOpen}
-              title={guideOpen ? 'Back to HUD' : 'How Tabby Works (Care Guide)'}
+              className={`guide-toggle-btn ${activePanel === 'customize' ? 'guide-active' : ''}`}
+              onClick={() =>
+                setActivePanel((prev) => (prev === 'customize' ? 'hud' : 'customize'))
+              }
+              aria-label={
+                activePanel === 'customize'
+                  ? 'Close Customization Studio'
+                  : 'Open Customization Studio'
+              }
+              aria-pressed={activePanel === 'customize'}
+              title={
+                activePanel === 'customize'
+                  ? 'Back to HUD'
+                  : 'Customize Avatar, Hats, Skins & Theme'
+              }
             >
-              {guideOpen ? '✕' : '?'}
+              🎨
+            </button>
+            <button
+              type="button"
+              className={`guide-toggle-btn ${activePanel === 'guide' ? 'guide-active' : ''}`}
+              onClick={() => setActivePanel((prev) => (prev === 'guide' ? 'hud' : 'guide'))}
+              aria-label={
+                activePanel === 'guide' ? 'Close Tabby Care Guide' : 'Open Tabby Care Guide'
+              }
+              aria-pressed={activePanel === 'guide'}
+              title={activePanel === 'guide' ? 'Back to HUD' : 'How Tabby Works (Care Guide)'}
+            >
+              {activePanel === 'guide' ? '✕' : '?'}
             </button>
             <button
               type="button"
@@ -494,7 +602,211 @@ export default function App() {
         </div>
       </header>
 
-      {guideOpen ? (
+      {activePanel === 'designer' ? (
+        <CustomPetDesigner
+          initialCells={petState.customSprite}
+          stage={evolution.stage}
+          mood={mood}
+          tabCount={tabCount}
+          hp={petState.hp}
+          customization={petState.customization}
+          themeBackground={activeTheme.background}
+          onSave={handleSaveCustomDesign}
+          onBack={() => setActivePanel('customize')}
+        />
+      ) : activePanel === 'customize' ? (
+        <section className="custom-panel" aria-label="Customization Studio">
+          <div
+            className="custom-preview-stage"
+            style={{ background: activeTheme.background }}
+            onClick={handlePetHeadpat}
+            title="Click to pet!"
+          >
+            <PetSprite
+              stage={evolution.stage}
+              mood={mood}
+              tabCount={tabCount}
+              hp={petState.hp}
+              size={84}
+              showSpeechBubble={false}
+              feedBurst={feedBurst}
+              customization={petState.customization}
+              customSprite={petState.customSprite}
+            />
+          </div>
+
+          <button
+            type="button"
+            disabled={levelInfo.level < CUSTOM_DESIGNER_MIN_LEVEL}
+            className={`designer-launch-btn ${levelInfo.level < CUSTOM_DESIGNER_MIN_LEVEL ? 'custom-chip-locked' : ''}`}
+            onClick={() => setActivePanel('designer')}
+            title={
+              levelInfo.level >= CUSTOM_DESIGNER_MIN_LEVEL
+                ? 'Open 12×12 Pixel Designer to draw your own Tamagotchi!'
+                : `Reach Level ${CUSTOM_DESIGNER_MIN_LEVEL} to unlock Design Your Own Tamagotchi`
+            }
+          >
+            {levelInfo.level >= CUSTOM_DESIGNER_MIN_LEVEL
+              ? '✏️ Design Your Own Tamagotchi (Pixel Studio)'
+              : `🔒 Design Your Own Tamagotchi (Unlocks Lv.${CUSTOM_DESIGNER_MIN_LEVEL})`}
+          </button>
+
+          <div className="custom-block">
+            <div className="custom-label">Pet Name</div>
+            <div className="custom-name-row">
+              <input
+                type="text"
+                className="custom-name-input"
+                maxLength={16}
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    void handleCustomize({ name: nameDraft });
+                  }
+                }}
+                aria-label="Pet name"
+              />
+              <button
+                type="button"
+                className="custom-save-btn"
+                onClick={() => void handleCustomize({ name: nameDraft })}
+              >
+                Save
+              </button>
+            </div>
+          </div>
+
+          <div className="custom-level-bar">
+            <div className="custom-level-top">
+              <span>
+                ⭐ LEVEL {levelInfo.level} ({levelInfo.currentXp} / {levelInfo.nextLevelXp} XP)
+              </span>
+              <span className="custom-level-hint">Saves per species!</span>
+            </div>
+            <div className="custom-level-track">
+              <div
+                className="custom-level-fill"
+                style={{ width: `${levelInfo.progressPercent}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="custom-block">
+            <div className="custom-label">Avatar Species</div>
+            <div className="custom-grid">
+              {PET_AVATARS.map((item) => {
+                const unlocked = levelInfo.level >= item.minLevel;
+                const active = petState.customization.avatar === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={!unlocked}
+                    className={`custom-chip ${active ? 'custom-chip-active' : ''} ${!unlocked ? 'custom-chip-locked' : ''}`}
+                    onClick={() => void handleCustomize({ avatar: item.id })}
+                    title={
+                      unlocked
+                        ? `Switch to ${item.label} (keeps its own accessories)`
+                        : `Unlocks at Level ${item.minLevel}`
+                    }
+                  >
+                    <span>{unlocked ? item.emoji : '🔒'}</span>
+                    <span>{unlocked ? item.label : `Lv.${item.minLevel}`}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="custom-block">
+            <div className="custom-label">Hat &amp; Accessories (Saved per Species)</div>
+            <div className="custom-grid">
+              {PET_ACCESSORIES.map((item) => {
+                const unlocked = levelInfo.level >= item.minLevel;
+                const active = petState.customization.accessory === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={!unlocked}
+                    className={`custom-chip ${active ? 'custom-chip-active' : ''} ${!unlocked ? 'custom-chip-locked' : ''}`}
+                    onClick={() => void handleCustomize({ accessory: item.id })}
+                    title={
+                      unlocked
+                        ? `Equip ${item.label} on current species`
+                        : `Unlocks at Level ${item.minLevel}`
+                    }
+                  >
+                    <span>{unlocked ? item.emoji : '🔒'}</span>
+                    <span>{unlocked ? item.label : `Lv.${item.minLevel}`}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="custom-block">
+            <div className="custom-label">Color Skin</div>
+            <div className="custom-swatch-row">
+              {PET_PALETTES.map((item) => {
+                const unlocked = levelInfo.level >= item.minLevel;
+                const active = petState.customization.palette === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={!unlocked}
+                    className={`custom-swatch-btn ${active ? 'custom-chip-active' : ''} ${!unlocked ? 'custom-chip-locked' : ''}`}
+                    onClick={() => void handleCustomize({ palette: item.id })}
+                    title={unlocked ? item.label : `Unlocks at Level ${item.minLevel}`}
+                  >
+                    {unlocked ? (
+                      <span
+                        className="custom-swatch-dot"
+                        style={{ backgroundColor: item.swatch }}
+                      />
+                    ) : (
+                      <span>🔒</span>
+                    )}
+                    <span>{unlocked ? item.label : `Lv.${item.minLevel}`}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="custom-block">
+            <div className="custom-label">Stage Theme</div>
+            <div className="custom-grid">
+              {PET_THEMES.map((item) => {
+                const unlocked = levelInfo.level >= item.minLevel;
+                const active = petState.customization.theme === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={!unlocked}
+                    className={`custom-chip ${active ? 'custom-chip-active' : ''} ${!unlocked ? 'custom-chip-locked' : ''}`}
+                    onClick={() => void handleCustomize({ theme: item.id })}
+                    title={unlocked ? item.label : `Unlocks at Level ${item.minLevel}`}
+                  >
+                    <span>{unlocked ? item.label : `🔒 Lv.${item.minLevel}`}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="guide-back-btn"
+            onClick={() => setActivePanel('hud')}
+          >
+            ← Back to {petState.name}
+          </button>
+        </section>
+      ) : activePanel === 'guide' ? (
         <section className="guide-panel" aria-label="Tabby Care Guide">
           <div className="guide-hero">
             <div className="guide-hero-title">📖 Tabby Care Guide</div>
@@ -551,7 +863,7 @@ export default function App() {
           <button
             type="button"
             className="guide-back-btn"
-            onClick={() => setGuideOpen(false)}
+            onClick={() => setActivePanel('hud')}
           >
             ← Back to {petState.name}
           </button>
@@ -567,36 +879,53 @@ export default function App() {
               <button
                 type="button"
                 className="rescue-guide-link"
-                onClick={() => setGuideOpen(true)}
+                onClick={() => setActivePanel('guide')}
               >
                 Full Guide →
               </button>
             </div>
           )}
 
-          <section className="pet-stage">
-        <div className="stage-meta">
-          <span className="mood-pill" style={{ color: moodColor }}>
-            <span className="mood-dot" />
-            {MOOD_LABELS[mood]}
-          </span>
-          <span className="tab-count-pill">
-            {tabCount} {tabCount === 1 ? 'TAB' : 'TABS'}
-          </span>
-        </div>
+          <section
+            className="pet-stage"
+            style={{ background: activeTheme.background }}
+          >
+            <div className="stage-meta">
+              <span className="mood-pill" style={{ color: moodColor }}>
+                <span className="mood-dot" />
+                {MOOD_LABELS[mood]}
+              </span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <button
+                  type="button"
+                  className="pat-btn"
+                  onClick={handlePetHeadpat}
+                  title={`Give ${petState.name} headpats!`}
+                >
+                  ♥ PET
+                </button>
+                <span className="tab-count-pill">
+                  {tabCount} {tabCount === 1 ? 'TAB' : 'TABS'}
+                </span>
+              </div>
+            </div>
 
-        <PetSprite
-          stage={evolution.stage}
-          mood={mood}
-          tabCount={tabCount}
-          hp={petState.hp}
-          oldestTabTitle={oldestTab?.title ?? null}
-          oldestTabAge={oldestTab ? formatTabAge(oldestTab.ageMs) : null}
-          size={104}
-          showSpeechBubble
-          feedBurst={feedBurst}
-        />
-      </section>
+            <div onClick={handlePetHeadpat} style={{ cursor: 'pointer' }} title="Click to pet!">
+              <PetSprite
+                stage={evolution.stage}
+                mood={mood}
+                tabCount={tabCount}
+                hp={petState.hp}
+                oldestTabTitle={oldestTab?.title ?? null}
+                oldestTabAge={oldestTab ? formatTabAge(oldestTab.ageMs) : null}
+                size={104}
+                showSpeechBubble
+                feedBurst={feedBurst}
+                customization={petState.customization}
+                customSprite={petState.customSprite}
+              />
+            </div>
+          </section>
 
       <section className="bars-panel">
         <SegmentedBar

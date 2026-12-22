@@ -90,8 +90,16 @@ export const SITUATION_PLAYBOOK: GuideItem[] = [
   {
     badge: 'EVOLUTION',
     tone: 'purple',
-    title: 'Pixel Egg → Sproutling → Tab Dragon',
-    detail: 'Reach 100 XP to hatch into Sproutling and 500 XP to evolve into Tab Dragon.',
+    title: '6 Stages up to Astral Emperor!',
+    detail:
+      'Pixel Egg (0) → Sproutling (100) → Tab Dragon (500) → Cyber Phoenix (1200) → Cosmic Leviathan (2500) → Astral Emperor (10,000 XP).',
+  },
+  {
+    badge: '🎨 LEVELS',
+    tone: 'cyan',
+    title: 'Level Up (Lv.1 → Lv.20+) & Design Your Own!',
+    detail:
+      'Rename your pet anytime! Reach Lv.5 to unlock the ✏️ Pixel Designer and draw your own custom Tamagotchi, plus unlock 10 species, 11 hats, 9 skins & 8 themes.',
   },
   {
     badge: '🔥 STREAK',

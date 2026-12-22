@@ -1,5 +1,12 @@
 import React from 'react';
-import type { EvolutionStage, PetMood } from '../utils/petEngine';
+import type {
+  EvolutionStage,
+  PetAccessoryId,
+  PetAvatarId,
+  PetCustomization,
+  PetMood,
+  PetPaletteId,
+} from '../utils/petEngine';
 
 export interface FeedBurstEvent {
   id: number;
@@ -16,6 +23,93 @@ export interface PetSpriteProps {
   size?: number;
   showSpeechBubble?: boolean;
   feedBurst?: FeedBurstEvent | null;
+  customization?: Partial<PetCustomization>;
+  customSprite?: string[];
+}
+
+interface PaletteColors {
+  main: string;
+  shade: string;
+  accent: string;
+  belly: string;
+}
+
+const PALETTE_OVERRIDES: Record<Exclude<PetPaletteId, 'default'>, PaletteColors> = {
+  sakura: {
+    main: '#f472b6',
+    shade: '#db2777',
+    accent: '#fde047',
+    belly: '#fce7f3',
+  },
+  cyber: {
+    main: '#22d3ee',
+    shade: '#0284c7',
+    accent: '#e879f9',
+    belly: '#cffafe',
+  },
+  golden: {
+    main: '#facc15',
+    shade: '#ca8a04',
+    accent: '#fb923c',
+    belly: '#fef9c3',
+  },
+  midnight: {
+    main: '#a855f7',
+    shade: '#6b21a8',
+    accent: '#38bdf8',
+    belly: '#e9d5ff',
+  },
+  matcha: {
+    main: '#84cc16',
+    shade: '#4d7c0f',
+    accent: '#fbbf24',
+    belly: '#ecfccb',
+  },
+  crimson: {
+    main: '#ef4444',
+    shade: '#991b1b',
+    accent: '#fbbf24',
+    belly: '#fee2e2',
+  },
+  frost: {
+    main: '#38bdf8',
+    shade: '#0369a1',
+    accent: '#e0f2fe',
+    belly: '#f0f9ff',
+  },
+  obsidian: {
+    main: '#334155',
+    shade: '#0f172a',
+    accent: '#facc15',
+    belly: '#cbd5e1',
+  },
+};
+
+function resolveColors(
+  mood: PetMood,
+  palette: PetPaletteId,
+  base: PaletteColors,
+): PaletteColors {
+  if (mood === 'critical') {
+    return {
+      main: '#f87171',
+      shade: '#b91c1c',
+      accent: '#fb923c',
+      belly: '#fee2e2',
+    };
+  }
+  if (mood === 'sick') {
+    return {
+      main: '#a3e635',
+      shade: '#4d7c0f',
+      accent: '#c084fc',
+      belly: '#ecfccb',
+    };
+  }
+  if (palette !== 'default') {
+    return PALETTE_OVERRIDES[palette];
+  }
+  return base;
 }
 
 function truncateTitle(title: string, maxLen = 28): string {
@@ -156,13 +250,11 @@ function PixelEyes({ mood, y }: { mood: PetMood; y: number }) {
   if (mood === 'critical') {
     return (
       <g>
-        {/* Left X eye */}
         <rect x="7" y={y} width="1" height="1" fill="#111827" />
         <rect x="9" y={y} width="1" height="1" fill="#111827" />
         <rect x="8" y={y + 1} width="1" height="1" fill="#111827" />
         <rect x="7" y={y + 2} width="1" height="1" fill="#111827" />
         <rect x="9" y={y + 2} width="1" height="1" fill="#111827" />
-        {/* Right X eye */}
         <rect x="12" y={y} width="1" height="1" fill="#111827" />
         <rect x="14" y={y} width="1" height="1" fill="#111827" />
         <rect x="13" y={y + 1} width="1" height="1" fill="#111827" />
@@ -175,7 +267,6 @@ function PixelEyes({ mood, y }: { mood: PetMood; y: number }) {
   if (mood === 'sick') {
     return (
       <g>
-        {/* Droopy half-closed eyes */}
         <rect x="7" y={y + 1} width="3" height="1" fill="#111827" />
         <rect x="8" y={y + 2} width="1" height="1" fill="#111827" />
         <rect x="12" y={y + 1} width="3" height="1" fill="#111827" />
@@ -187,28 +278,23 @@ function PixelEyes({ mood, y }: { mood: PetMood; y: number }) {
   if (mood === 'sweating') {
     return (
       <g>
-        {/* Wide worried eyes */}
         <rect x="7" y={y} width="2" height="2" fill="#111827" />
         <rect x="7" y={y} width="1" height="1" fill="#ffffff" />
         <rect x="13" y={y} width="2" height="2" fill="#111827" />
         <rect x="13" y={y} width="1" height="1" fill="#ffffff" />
-        {/* Worried mouth */}
         <rect x="10" y={y + 3} width="2" height="1" fill="#111827" />
       </g>
     );
   }
 
-  // Happy eyes + smile
   return (
     <g>
       <rect x="7" y={y} width="2" height="2" fill="#111827" />
       <rect x="7" y={y} width="1" height="1" fill="#ffffff" />
       <rect x="13" y={y} width="2" height="2" fill="#111827" />
       <rect x="13" y={y} width="1" height="1" fill="#ffffff" />
-      {/* Blush */}
       <rect x="6" y={y + 2} width="1" height="1" fill="#fb7185" />
       <rect x="15" y={y + 2} width="1" height="1" fill="#fb7185" />
-      {/* Smile */}
       <rect x="9" y={y + 2} width="1" height="1" fill="#111827" />
       <rect x="10" y={y + 3} width="2" height="1" fill="#111827" />
       <rect x="12" y={y + 2} width="1" height="1" fill="#111827" />
@@ -242,12 +328,10 @@ function MoodOverlay({ mood }: { mood: PetMood }) {
   if (mood === 'sick') {
     return (
       <g>
-        {/* Pixel thermometer sticking out */}
         <rect x="13" y="13" width="5" height="1" fill="#f8fafc" />
         <rect x="15" y="13" width="3" height="1" fill="#ef4444" />
         <rect x="18" y="12" width="2" height="3" fill="#ef4444" />
         <rect x="18" y="12" width="1" height="1" fill="#fca5a5" />
-        {/* Fever waves */}
         <rect x="3" y="5" width="1" height="2" fill="#a855f7" />
         <rect x="4" y="4" width="1" height="1" fill="#c084fc" />
         <rect x="17" y="4" width="1" height="2" fill="#a855f7" />
@@ -255,29 +339,166 @@ function MoodOverlay({ mood }: { mood: PetMood }) {
     );
   }
 
-  // Critical: dizzy stars + red exclamation
   return (
     <g className="tht-dizzy-stars">
       <rect x="4" y="2" width="2" height="2" fill="#facc15" />
       <rect x="10" y="1" width="2" height="2" fill="#ef4444" />
       <rect x="16" y="2" width="2" height="2" fill="#facc15" />
-      {/* Alert exclamation */}
       <rect x="19" y="5" width="2" height="4" fill="#ef4444" />
       <rect x="19" y="10" width="2" height="2" fill="#ef4444" />
     </g>
   );
 }
 
-function PixelEggSprite({ mood }: { mood: PetMood }) {
-  const shellMain = mood === 'sick' ? '#d9f99d' : mood === 'critical' ? '#fecaca' : '#fef3c7';
-  const shellShade = mood === 'sick' ? '#bef264' : mood === 'critical' ? '#fca5a5' : '#fde68a';
-  const spotColor = mood === 'critical' ? '#ef4444' : '#38bdf8';
+/**
+ * Renders layerable pixel-art accessories (hats, glasses, headset, halo) over any avatar.
+ */
+function AccessoryOverlay({ accessory, eyeY }: { accessory: PetAccessoryId; eyeY: number }) {
+  if (accessory === 'none') return null;
 
+  if (accessory === 'crown') {
+    return (
+      <g>
+        <rect x="7" y="3" width="1" height="3" fill="#facc15" />
+        <rect x="10" y="2" width="2" height="4" fill="#facc15" />
+        <rect x="14" y="3" width="1" height="3" fill="#facc15" />
+        <rect x="7" y="4" width="8" height="2" fill="#eab308" />
+        <rect x="8" y="4" width="1" height="1" fill="#ef4444" />
+        <rect x="11" y="4" width="1" height="1" fill="#38bdf8" />
+        <rect x="13" y="4" width="1" height="1" fill="#22c55e" />
+      </g>
+    );
+  }
+
+  if (accessory === 'wizard') {
+    return (
+      <g>
+        <rect x="5" y="5" width="12" height="1" fill="#4c1d95" />
+        <rect x="7" y="4" width="8" height="1" fill="#6d28d9" />
+        <rect x="8" y="3" width="6" height="1" fill="#7c3aed" />
+        <rect x="9" y="2" width="4" height="1" fill="#7c3aed" />
+        <rect x="10" y="1" width="3" height="1" fill="#8b5cf6" />
+        <rect x="10" y="4" width="2" height="1" fill="#facc15" />
+      </g>
+    );
+  }
+
+  if (accessory === 'sunglasses') {
+    return (
+      <g>
+        <rect x="5" y={eyeY} width="12" height="1" fill="#0f172a" />
+        <rect x="6" y={eyeY} width="4" height="2" fill="#020617" />
+        <rect x="12" y={eyeY} width="4" height="2" fill="#020617" />
+        <rect x="7" y={eyeY} width="1" height="1" fill="#ffffff" />
+        <rect x="13" y={eyeY} width="1" height="1" fill="#ffffff" />
+      </g>
+    );
+  }
+
+  if (accessory === 'headphones') {
+    return (
+      <g>
+        <rect x="6" y="4" width="10" height="1" fill="#38bdf8" />
+        <rect x="5" y="5" width="1" height="5" fill="#0284c7" />
+        <rect x="16" y="5" width="1" height="5" fill="#0284c7" />
+        <rect x="4" y="8" width="2" height="4" fill="#0ea5e9" />
+        <rect x="16" y="8" width="2" height="4" fill="#0ea5e9" />
+        <rect x="4" y="9" width="1" height="2" fill="#e0f2fe" />
+        <rect x="17" y="9" width="1" height="2" fill="#e0f2fe" />
+      </g>
+    );
+  }
+
+  if (accessory === 'beanie') {
+    return (
+      <g>
+        <rect x="10" y="1" width="2" height="2" fill="#f8fafc" />
+        <rect x="7" y="3" width="8" height="2" fill="#ef4444" />
+        <rect x="6" y="5" width="10" height="1" fill="#b91c1c" />
+        <rect x="8" y="3" width="2" height="2" fill="#fca5a5" />
+        <rect x="12" y="3" width="2" height="2" fill="#fca5a5" />
+      </g>
+    );
+  }
+
+  if (accessory === 'halo') {
+    return (
+      <g className="tht-sparkle">
+        <rect x="7" y="1" width="8" height="1" fill="#fde047" />
+        <rect x="6" y="2" width="2" height="1" fill="#facc15" />
+        <rect x="14" y="2" width="2" height="1" fill="#facc15" />
+        <rect x="8" y="3" width="6" height="1" fill="#fef08a" />
+      </g>
+    );
+  }
+
+  if (accessory === 'bandana') {
+    return (
+      <g>
+        <rect x="5" y="6" width="12" height="2" fill="#dc2626" />
+        <rect x="9" y="6" width="4" height="2" fill="#cbd5e1" />
+        <rect x="17" y="7" width="2" height="1" fill="#dc2626" />
+        <rect x="18" y="8" width="2" height="1" fill="#ef4444" />
+      </g>
+    );
+  }
+
+  if (accessory === 'tophat') {
+    return (
+      <g>
+        <rect x="6" y="5" width="10" height="1" fill="#0f172a" />
+        <rect x="8" y="1" width="6" height="4" fill="#1e293b" />
+        <rect x="8" y="4" width="6" height="1" fill="#facc15" />
+      </g>
+    );
+  }
+
+  if (accessory === 'visor') {
+    return (
+      <g>
+        <rect x="5" y={eyeY} width="12" height="2" fill="#0284c7" />
+        <rect x="6" y={eyeY} width="10" height="2" fill="#22d3ee" />
+        <rect x="7" y={eyeY} width="3" height="1" fill="#e0f2fe" />
+      </g>
+    );
+  }
+
+  if (accessory === 'aura') {
+    return (
+      <g className="tht-sparkle">
+        <rect x="7" y="1" width="8" height="1" fill="#facc15" />
+        <rect x="6" y="2" width="10" height="2" fill="#a855f7" />
+        <rect x="10" y="1" width="2" height="3" fill="#38bdf8" />
+        <rect x="2" y="3" width="2" height="2" fill="#fde047" />
+        <rect x="18" y="3" width="2" height="2" fill="#f472b6" />
+      </g>
+    );
+  }
+
+  // Party hat
   return (
     <g>
-      {/* Shadow */}
+      <rect x="10" y="1" width="2" height="1" fill="#fde047" />
+      <rect x="10" y="2" width="2" height="1" fill="#ec4899" />
+      <rect x="9" y="3" width="4" height="1" fill="#38bdf8" />
+      <rect x="8" y="4" width="6" height="1" fill="#a855f7" />
+      <rect x="7" y="5" width="8" height="1" fill="#22c55e" />
+    </g>
+  );
+}
+
+/* ==================== CLASSIC EVOLVING AVATAR ==================== */
+
+function PixelEggSprite({ mood, palette }: { mood: PetMood; palette: PetPaletteId }) {
+  const c = resolveColors(mood, palette, {
+    main: '#fef3c7',
+    shade: '#fde68a',
+    accent: '#38bdf8',
+    belly: '#ffffff',
+  });
+  return (
+    <g>
       <rect x="7" y="19" width="8" height="1" fill="#0f172a" opacity="0.6" />
-      {/* Egg outline */}
       <rect x="9" y="4" width="4" height="1" fill="#1e293b" />
       <rect x="7" y="5" width="2" height="1" fill="#1e293b" />
       <rect x="13" y="5" width="2" height="1" fill="#1e293b" />
@@ -288,43 +509,37 @@ function PixelEggSprite({ mood }: { mood: PetMood }) {
       <rect x="6" y="15" width="1" height="2" fill="#1e293b" />
       <rect x="15" y="15" width="1" height="2" fill="#1e293b" />
       <rect x="7" y="17" width="8" height="1" fill="#1e293b" />
-      {/* Egg fill */}
-      <rect x="9" y="5" width="4" height="1" fill={shellMain} />
-      <rect x="7" y="6" width="8" height="2" fill={shellMain} />
-      <rect x="6" y="8" width="10" height="7" fill={shellMain} />
-      <rect x="7" y="15" width="8" height="2" fill={shellShade} />
-      <rect x="14" y="8" width="2" height="7" fill={shellShade} />
-      {/* Highlight */}
+      <rect x="9" y="5" width="4" height="1" fill={c.main} />
+      <rect x="7" y="6" width="8" height="2" fill={c.main} />
+      <rect x="6" y="8" width="10" height="7" fill={c.main} />
+      <rect x="7" y="15" width="8" height="2" fill={c.shade} />
+      <rect x="14" y="8" width="2" height="7" fill={c.shade} />
       <rect x="7" y="7" width="2" height="2" fill="#ffffff" />
-      {/* Pixel spots */}
-      <rect x="13" y="7" width="2" height="2" fill={spotColor} />
-      <rect x="7" y="14" width="2" height="2" fill={spotColor} />
-      {/* Zigzag crack near top */}
+      <rect x="13" y="7" width="2" height="2" fill={c.accent} />
+      <rect x="7" y="14" width="2" height="2" fill={c.accent} />
       <rect x="8" y="8" width="1" height="1" fill="#64748b" />
       <rect x="9" y="9" width="2" height="1" fill="#64748b" />
       <rect x="11" y="8" width="1" height="1" fill="#64748b" />
       <PixelEyes mood={mood} y={10} />
-      <MoodOverlay mood={mood} />
     </g>
   );
 }
 
-function SproutlingSprite({ mood }: { mood: PetMood }) {
-  const bodyMain = mood === 'sick' ? '#a3e635' : mood === 'critical' ? '#f87171' : '#4ade80';
-  const bodyShade = mood === 'sick' ? '#65a30d' : mood === 'critical' ? '#dc2626' : '#16a34a';
-  const leafColor = mood === 'critical' ? '#fb923c' : '#22c55e';
-
+function SproutlingSprite({ mood, palette }: { mood: PetMood; palette: PetPaletteId }) {
+  const c = resolveColors(mood, palette, {
+    main: '#4ade80',
+    shade: '#16a34a',
+    accent: '#22c55e',
+    belly: '#dcfce7',
+  });
   return (
     <g>
-      {/* Shadow */}
       <rect x="6" y="19" width="10" height="1" fill="#0f172a" opacity="0.6" />
-      {/* Sprout stem & leaves */}
       <rect x="10" y="4" width="2" height="3" fill="#15803d" />
-      <rect x="7" y="3" width="3" height="2" fill={leafColor} />
-      <rect x="12" y="2" width="3" height="2" fill={leafColor} />
+      <rect x="7" y="3" width="3" height="2" fill={c.accent} />
+      <rect x="12" y="2" width="3" height="2" fill={c.accent} />
       <rect x="8" y="3" width="1" height="1" fill="#bbf7d0" />
       <rect x="13" y="2" width="1" height="1" fill="#bbf7d0" />
-      {/* Body outline */}
       <rect x="7" y="7" width="8" height="1" fill="#0f172a" />
       <rect x="5" y="8" width="2" height="1" fill="#0f172a" />
       <rect x="15" y="8" width="2" height="1" fill="#0f172a" />
@@ -333,63 +548,492 @@ function SproutlingSprite({ mood }: { mood: PetMood }) {
       <rect x="5" y="15" width="2" height="1" fill="#0f172a" />
       <rect x="15" y="15" width="2" height="1" fill="#0f172a" />
       <rect x="7" y="16" width="8" height="1" fill="#0f172a" />
-      {/* Body fill */}
-      <rect x="7" y="8" width="8" height="1" fill={bodyMain} />
-      <rect x="5" y="9" width="12" height="6" fill={bodyMain} />
-      <rect x="7" y="15" width="8" height="1" fill={bodyShade} />
-      <rect x="15" y="9" width="2" height="6" fill={bodyShade} />
-      {/* Belly */}
-      <rect x="8" y="13" width="6" height="2" fill="#dcfce7" />
-      {/* Stubby feet */}
-      <rect x="6" y="17" width="3" height="2" fill={bodyShade} />
-      <rect x="13" y="17" width="3" height="2" fill={bodyShade} />
+      <rect x="7" y="8" width="8" height="1" fill={c.main} />
+      <rect x="5" y="9" width="12" height="6" fill={c.main} />
+      <rect x="7" y="15" width="8" height="1" fill={c.shade} />
+      <rect x="15" y="9" width="2" height="6" fill={c.shade} />
+      <rect x="8" y="13" width="6" height="2" fill={c.belly} />
+      <rect x="6" y="17" width="3" height="2" fill={c.shade} />
+      <rect x="13" y="17" width="3" height="2" fill={c.shade} />
       <PixelEyes mood={mood} y={10} />
-      <MoodOverlay mood={mood} />
     </g>
   );
 }
 
-function TabDragonSprite({ mood }: { mood: PetMood }) {
-  const scaleMain = mood === 'sick' ? '#84cc16' : mood === 'critical' ? '#ef4444' : '#14b8a6';
-  const scaleDark = mood === 'sick' ? '#4d7c0f' : mood === 'critical' ? '#991b1b' : '#0f766e';
-  const wingColor = mood === 'critical' ? '#fb923c' : '#6366f1';
-  const bellyColor = '#fde047';
-
+function TabDragonSprite({ mood, palette }: { mood: PetMood; palette: PetPaletteId }) {
+  const c = resolveColors(mood, palette, {
+    main: '#14b8a6',
+    shade: '#0f766e',
+    accent: '#6366f1',
+    belly: '#fde047',
+  });
   return (
     <g>
-      {/* Shadow */}
       <rect x="5" y="19" width="12" height="1" fill="#0f172a" opacity="0.6" />
-      {/* Pixel wings */}
-      <rect x="2" y="8" width="3" height="4" fill={wingColor} />
-      <rect x="1" y="7" width="2" height="2" fill={wingColor} />
-      <rect x="17" y="8" width="3" height="4" fill={wingColor} />
-      <rect x="19" y="7" width="2" height="2" fill={wingColor} />
-      {/* Golden horns */}
+      <rect x="2" y="8" width="3" height="4" fill={c.accent} />
+      <rect x="1" y="7" width="2" height="2" fill={c.accent} />
+      <rect x="17" y="8" width="3" height="4" fill={c.accent} />
+      <rect x="19" y="7" width="2" height="2" fill={c.accent} />
       <rect x="6" y="4" width="2" height="2" fill="#facc15" />
       <rect x="14" y="4" width="2" height="2" fill="#facc15" />
-      {/* Head & body */}
       <rect x="6" y="6" width="10" height="1" fill="#0f172a" />
-      <rect x="5" y="7" width="12" height="9" fill={scaleMain} />
-      <rect x="15" y="7" width="2" height="9" fill={scaleDark} />
+      <rect x="5" y="7" width="12" height="9" fill={c.main} />
+      <rect x="15" y="7" width="2" height="9" fill={c.shade} />
       <rect x="5" y="16" width="12" height="1" fill="#0f172a" />
-      {/* Crown crest */}
       <rect x="10" y="5" width="2" height="2" fill="#f59e0b" />
-      {/* Dragon belly scales */}
-      <rect x="8" y="13" width="6" height="3" fill={bellyColor} />
+      <rect x="8" y="13" width="6" height="3" fill={c.belly} />
       <rect x="8" y="14" width="6" height="1" fill="#f59e0b" />
-      {/* Claws */}
-      <rect x="6" y="17" width="3" height="2" fill={scaleDark} />
-      <rect x="13" y="17" width="3" height="2" fill={scaleDark} />
+      <rect x="6" y="17" width="3" height="2" fill={c.shade} />
+      <rect x="13" y="17" width="3" height="2" fill={c.shade} />
       <rect x="6" y="18" width="1" height="1" fill="#f8fafc" />
       <rect x="15" y="18" width="1" height="1" fill="#f8fafc" />
-      {/* Flame tail */}
-      <rect x="17" y="14" width="2" height="2" fill={scaleDark} />
+      <rect x="17" y="14" width="2" height="2" fill={c.shade} />
       <rect x="19" y="13" width="2" height="2" fill="#f97316" />
       <rect x="20" y="12" width="1" height="1" fill="#fde047" />
       <PixelEyes mood={mood} y={9} />
-      <MoodOverlay mood={mood} />
     </g>
   );
+}
+
+function CyberPhoenixSprite({ mood, palette }: { mood: PetMood; palette: PetPaletteId }) {
+  const c = resolveColors(mood, palette, {
+    main: '#f97316',
+    shade: '#c2410c',
+    accent: '#22d3ee',
+    belly: '#fef08a',
+  });
+  return (
+    <g>
+      <rect x="5" y="19" width="12" height="1" fill="#0f172a" opacity="0.6" />
+      {/* Fiery neon wings */}
+      <rect x="1" y="7" width="4" height="5" fill={c.accent} />
+      <rect x="0" y="6" width="2" height="3" fill="#fde047" />
+      <rect x="17" y="7" width="4" height="5" fill={c.accent} />
+      <rect x="20" y="6" width="2" height="3" fill="#fde047" />
+      {/* Flame crest */}
+      <rect x="9" y="3" width="4" height="2" fill="#fde047" />
+      <rect x="10" y="2" width="2" height="1" fill="#ef4444" />
+      {/* Body */}
+      <rect x="6" y="6" width="10" height="10" fill={c.main} />
+      <rect x="14" y="6" width="2" height="10" fill={c.shade} />
+      <rect x="8" y="13" width="6" height="3" fill={c.belly} />
+      {/* Tail feathers */}
+      <rect x="9" y="16" width="4" height="2" fill={c.accent} />
+      <rect x="10" y="18" width="2" height="1" fill="#fde047" />
+      <PixelEyes mood={mood} y={9} />
+    </g>
+  );
+}
+
+function CosmicLeviathanSprite({ mood, palette }: { mood: PetMood; palette: PetPaletteId }) {
+  const c = resolveColors(mood, palette, {
+    main: '#6366f1',
+    shade: '#3730a3',
+    accent: '#38bdf8',
+    belly: '#e0e7ff',
+  });
+  return (
+    <g>
+      <rect x="4" y="19" width="14" height="1" fill="#0f172a" opacity="0.6" />
+      {/* Celestial fins */}
+      <rect x="1" y="6" width="4" height="6" fill={c.accent} />
+      <rect x="17" y="6" width="4" height="6" fill={c.accent} />
+      <rect x="2" y="5" width="2" height="2" fill="#facc15" />
+      <rect x="18" y="5" width="2" height="2" fill="#facc15" />
+      {/* Starlight horns */}
+      <rect x="6" y="3" width="2" height="3" fill="#fde047" />
+      <rect x="14" y="3" width="2" height="3" fill="#fde047" />
+      <rect x="10" y="4" width="2" height="2" fill="#f472b6" />
+      {/* Cosmic body */}
+      <rect x="5" y="6" width="12" height="10" fill={c.main} />
+      <rect x="15" y="6" width="2" height="10" fill={c.shade} />
+      <rect x="8" y="13" width="6" height="3" fill={c.belly} />
+      {/* Orbiting star dust */}
+      <rect x="3" y="14" width="1" height="1" fill="#fde047" />
+      <rect x="19" y="14" width="1" height="1" fill="#f472b6" />
+      <rect x="7" y="16" width="8" height="2" fill={c.shade} />
+      <PixelEyes mood={mood} y={9} />
+    </g>
+  );
+}
+
+function AstralEmperorSprite({ mood, palette }: { mood: PetMood; palette: PetPaletteId }) {
+  const c = resolveColors(mood, palette, {
+    main: '#9333ea',
+    shade: '#4c1d95',
+    accent: '#facc15',
+    belly: '#fef08a',
+  });
+  return (
+    <g>
+      <rect x="4" y="19" width="14" height="1" fill="#0f172a" opacity="0.6" />
+      {/* Sovereign golden wings */}
+      <rect x="0" y="5" width="5" height="7" fill={c.accent} />
+      <rect x="1" y="7" width="3" height="4" fill="#38bdf8" />
+      <rect x="17" y="5" width="5" height="7" fill={c.accent} />
+      <rect x="18" y="7" width="3" height="4" fill="#38bdf8" />
+      {/* Imperial star crown */}
+      <rect x="6" y="2" width="2" height="4" fill={c.accent} />
+      <rect x="10" y="1" width="2" height="5" fill="#fde047" />
+      <rect x="14" y="2" width="2" height="4" fill={c.accent} />
+      {/* Body */}
+      <rect x="5" y="6" width="12" height="10" fill={c.main} />
+      <rect x="15" y="6" width="2" height="10" fill={c.shade} />
+      <rect x="8" y="12" width="6" height="4" fill={c.belly} />
+      <rect x="7" y="16" width="8" height="2" fill={c.accent} />
+      <PixelEyes mood={mood} y={8} />
+    </g>
+  );
+}
+
+/* ==================== 9 STANDALONE AVATARS ==================== */
+
+function NekoSprite({ mood, palette }: { mood: PetMood; palette: PetPaletteId }) {
+  const c = resolveColors(mood, palette, {
+    main: '#fb923c',
+    shade: '#ea580c',
+    accent: '#fda4af',
+    belly: '#ffedd5',
+  });
+  return (
+    <g>
+      <rect x="6" y="19" width="10" height="1" fill="#0f172a" opacity="0.6" />
+      {/* Pointy cat ears */}
+      <rect x="5" y="5" width="3" height="3" fill={c.main} />
+      <rect x="6" y="6" width="1" height="1" fill={c.accent} />
+      <rect x="14" y="5" width="3" height="3" fill={c.main} />
+      <rect x="15" y="6" width="1" height="1" fill={c.accent} />
+      {/* Head & body */}
+      <rect x="5" y="7" width="12" height="9" fill={c.main} />
+      <rect x="15" y="7" width="2" height="9" fill={c.shade} />
+      {/* Forehead stripes */}
+      <rect x="10" y="7" width="2" height="2" fill={c.shade} />
+      {/* Belly & paws */}
+      <rect x="8" y="13" width="6" height="3" fill={c.belly} />
+      <rect x="6" y="16" width="3" height="2" fill={c.belly} />
+      <rect x="13" y="16" width="3" height="2" fill={c.belly} />
+      {/* Whiskers */}
+      <rect x="3" y="11" width="2" height="1" fill="#cbd5e1" />
+      <rect x="17" y="11" width="2" height="1" fill="#cbd5e1" />
+      {/* Curled tail */}
+      <rect x="17" y="14" width="2" height="2" fill={c.shade} />
+      <rect x="18" y="12" width="2" height="2" fill={c.main} />
+      <PixelEyes mood={mood} y={10} />
+    </g>
+  );
+}
+
+function CapybaraSprite({ mood, palette }: { mood: PetMood; palette: PetPaletteId }) {
+  const c = resolveColors(mood, palette, {
+    main: '#a16207',
+    shade: '#713f12',
+    accent: '#fb923c',
+    belly: '#d97706',
+  });
+  return (
+    <g>
+      <rect x="5" y="19" width="12" height="1" fill="#0f172a" opacity="0.6" />
+      {/* Iconic yuzu orange on head */}
+      <rect x="10" y="4" width="2" height="2" fill="#f97316" />
+      <rect x="11" y="3" width="1" height="1" fill="#22c55e" />
+      {/* Round ears */}
+      <rect x="5" y="6" width="2" height="2" fill={c.shade} />
+      <rect x="15" y="6" width="2" height="2" fill={c.shade} />
+      {/* Chunky capybara body */}
+      <rect x="4" y="7" width="14" height="9" fill={c.main} />
+      <rect x="16" y="7" width="2" height="9" fill={c.shade} />
+      {/* Snout */}
+      <rect x="8" y="12" width="6" height="3" fill={c.belly} />
+      <rect x="10" y="12" width="2" height="1" fill="#292524" />
+      {/* Stubby legs */}
+      <rect x="6" y="16" width="3" height="2" fill={c.shade} />
+      <rect x="13" y="16" width="3" height="2" fill={c.shade} />
+      <PixelEyes mood={mood} y={9} />
+    </g>
+  );
+}
+
+function ShibaSprite({ mood, palette }: { mood: PetMood; palette: PetPaletteId }) {
+  const c = resolveColors(mood, palette, {
+    main: '#f59e0b',
+    shade: '#b45309',
+    accent: '#ef4444',
+    belly: '#fef3c7',
+  });
+  return (
+    <g>
+      <rect x="6" y="19" width="10" height="1" fill="#0f172a" opacity="0.6" />
+      {/* Shiba triangular ears */}
+      <rect x="5" y="5" width="3" height="3" fill={c.main} />
+      <rect x="14" y="5" width="3" height="3" fill={c.main} />
+      {/* Face & cream cheeks */}
+      <rect x="5" y="7" width="12" height="9" fill={c.main} />
+      <rect x="6" y="12" width="10" height="4" fill={c.belly} />
+      {/* Cute white eyebrows */}
+      <rect x="7" y="8" width="2" height="1" fill={c.belly} />
+      <rect x="13" y="8" width="2" height="1" fill={c.belly} />
+      {/* Red bandana collar */}
+      <rect x="6" y="15" width="10" height="1" fill={c.accent} />
+      <rect x="10" y="16" width="2" height="1" fill={c.accent} />
+      {/* Paws & curly tail */}
+      <rect x="6" y="17" width="3" height="1" fill={c.belly} />
+      <rect x="13" y="17" width="3" height="1" fill={c.belly} />
+      <rect x="17" y="12" width="2" height="3" fill={c.main} />
+      <PixelEyes mood={mood} y={10} />
+    </g>
+  );
+}
+
+function AxolotlSprite({ mood, palette }: { mood: PetMood; palette: PetPaletteId }) {
+  const c = resolveColors(mood, palette, {
+    main: '#f9a8d4',
+    shade: '#f472b6',
+    accent: '#ec4899',
+    belly: '#fdf2f8',
+  });
+  return (
+    <g>
+      <rect x="6" y="19" width="10" height="1" fill="#0f172a" opacity="0.6" />
+      {/* Frilly side gills */}
+      <rect x="2" y="7" width="3" height="1" fill={c.accent} />
+      <rect x="1" y="9" width="4" height="1" fill={c.accent} />
+      <rect x="2" y="11" width="3" height="1" fill={c.accent} />
+      <rect x="17" y="7" width="3" height="1" fill={c.accent} />
+      <rect x="17" y="9" width="4" height="1" fill={c.accent} />
+      <rect x="17" y="11" width="3" height="1" fill={c.accent} />
+      {/* Round axolotl head & body */}
+      <rect x="5" y="6" width="12" height="10" fill={c.main} />
+      <rect x="15" y="6" width="2" height="10" fill={c.shade} />
+      <rect x="8" y="13" width="6" height="3" fill={c.belly} />
+      {/* Tiny feet & fin tail */}
+      <rect x="6" y="16" width="3" height="2" fill={c.shade} />
+      <rect x="13" y="16" width="3" height="2" fill={c.shade} />
+      <rect x="17" y="14" width="3" height="2" fill={c.main} />
+      <PixelEyes mood={mood} y={9} />
+    </g>
+  );
+}
+
+function RoboBuddySprite({ mood, palette }: { mood: PetMood; palette: PetPaletteId }) {
+  const c = resolveColors(mood, palette, {
+    main: '#94a3b8',
+    shade: '#475569',
+    accent: '#38bdf8',
+    belly: '#0f172a',
+  });
+  const ledColor =
+    mood === 'critical'
+      ? '#ef4444'
+      : mood === 'sick'
+        ? '#a3e635'
+        : mood === 'sweating'
+          ? '#facc15'
+          : '#22d3ee';
+  return (
+    <g>
+      <rect x="6" y="19" width="10" height="1" fill="#0f172a" opacity="0.6" />
+      {/* Antenna */}
+      <rect x="10" y="3" width="2" height="2" fill={c.accent} />
+      <rect x="10" y="5" width="2" height="1" fill={c.shade} />
+      {/* Metal chassis */}
+      <rect x="5" y="6" width="12" height="10" fill={c.main} />
+      <rect x="15" y="6" width="2" height="10" fill={c.shade} />
+      {/* CRT Visor */}
+      <rect x="6" y="8" width="10" height="5" fill="#0f172a" />
+      {/* Glowing LED eyes */}
+      <rect x="7" y="9" width="2" height="2" fill={ledColor} />
+      <rect x="13" y="9" width="2" height="2" fill={ledColor} />
+      <rect x="9" y="12" width="4" height="1" fill={ledColor} />
+      {/* Chest lights & treads */}
+      <rect x="8" y="14" width="2" height="1" fill="#22c55e" />
+      <rect x="12" y="14" width="2" height="1" fill="#f59e0b" />
+      <rect x="6" y="16" width="3" height="2" fill={c.shade} />
+      <rect x="13" y="16" width="3" height="2" fill={c.shade} />
+    </g>
+  );
+}
+
+function CozyGhostSprite({ mood, palette }: { mood: PetMood; palette: PetPaletteId }) {
+  const c = resolveColors(mood, palette, {
+    main: '#f8fafc',
+    shade: '#cbd5e1',
+    accent: '#a855f7',
+    belly: '#e2e8f0',
+  });
+  return (
+    <g>
+      <rect x="6" y="19" width="10" height="1" fill="#0f172a" opacity="0.35" />
+      {/* Rounded ghost dome */}
+      <rect x="8" y="5" width="6" height="1" fill={c.main} />
+      <rect x="6" y="6" width="10" height="2" fill={c.main} />
+      <rect x="5" y="8" width="12" height="8" fill={c.main} />
+      <rect x="15" y="8" width="2" height="8" fill={c.shade} />
+      {/* Wavy bottom */}
+      <rect x="5" y="16" width="3" height="2" fill={c.main} />
+      <rect x="10" y="16" width="2" height="2" fill={c.main} />
+      <rect x="14" y="16" width="3" height="2" fill={c.shade} />
+      <PixelEyes mood={mood} y={10} />
+    </g>
+  );
+}
+
+function KitsuneSprite({ mood, palette }: { mood: PetMood; palette: PetPaletteId }) {
+  const c = resolveColors(mood, palette, {
+    main: '#f97316',
+    shade: '#c2410c',
+    accent: '#ef4444',
+    belly: '#fff7ed',
+  });
+  return (
+    <g>
+      <rect x="6" y="19" width="10" height="1" fill="#0f172a" opacity="0.6" />
+      {/* Tall fox ears */}
+      <rect x="5" y="4" width="3" height="4" fill={c.main} />
+      <rect x="6" y="5" width="1" height="2" fill={c.belly} />
+      <rect x="14" y="4" width="3" height="4" fill={c.main} />
+      <rect x="15" y="5" width="1" height="2" fill={c.belly} />
+      {/* Mystical red forehead mark */}
+      <rect x="10" y="7" width="2" height="1" fill={c.accent} />
+      {/* Body */}
+      <rect x="5" y="7" width="12" height="9" fill={c.main} />
+      <rect x="7" y="13" width="8" height="3" fill={c.belly} />
+      {/* Fluffy white-tipped tail */}
+      <rect x="17" y="11" width="3" height="5" fill={c.main} />
+      <rect x="18" y="9" width="3" height="3" fill={c.belly} />
+      {/* Paws */}
+      <rect x="6" y="16" width="3" height="2" fill={c.shade} />
+      <rect x="13" y="16" width="3" height="2" fill={c.shade} />
+      <PixelEyes mood={mood} y={10} />
+    </g>
+  );
+}
+
+function CosmoAlienSprite({ mood, palette }: { mood: PetMood; palette: PetPaletteId }) {
+  const c = resolveColors(mood, palette, {
+    main: '#4ade80',
+    shade: '#15803d',
+    accent: '#a855f7',
+    belly: '#bbf7d0',
+  });
+  return (
+    <g>
+      <rect x="6" y="19" width="10" height="1" fill="#0f172a" opacity="0.5" />
+      {/* Twin glowing antennae */}
+      <rect x="7" y="3" width="1" height="3" fill={c.shade} />
+      <rect x="6" y="2" width="2" height="2" fill="#facc15" />
+      <rect x="14" y="3" width="1" height="3" fill={c.shade} />
+      <rect x="14" y="2" width="2" height="2" fill="#facc15" />
+      {/* Alien head & space suit */}
+      <rect x="5" y="6" width="12" height="7" fill={c.main} />
+      <rect x="6" y="13" width="10" height="4" fill={c.accent} />
+      <rect x="9" y="14" width="4" height="2" fill="#38bdf8" />
+      <rect x="7" y="17" width="3" height="1" fill={c.shade} />
+      <rect x="12" y="17" width="3" height="1" fill={c.shade} />
+      <PixelEyes mood={mood} y={8} />
+    </g>
+  );
+}
+
+function MechaKingSprite({ mood, palette }: { mood: PetMood; palette: PetPaletteId }) {
+  const c = resolveColors(mood, palette, {
+    main: '#e2e8f0',
+    shade: '#475569',
+    accent: '#ef4444',
+    belly: '#38bdf8',
+  });
+  const eyeGlow = mood === 'critical' ? '#ef4444' : '#facc15';
+  return (
+    <g>
+      <rect x="4" y="19" width="14" height="1" fill="#0f172a" opacity="0.65" />
+      {/* V-fin mech crest */}
+      <rect x="5" y="3" width="3" height="2" fill="#facc15" />
+      <rect x="14" y="3" width="3" height="2" fill="#facc15" />
+      <rect x="10" y="4" width="2" height="2" fill={c.accent} />
+      {/* Jet shoulder pauldrons */}
+      <rect x="2" y="7" width="3" height="5" fill={c.accent} />
+      <rect x="17" y="7" width="3" height="5" fill={c.accent} />
+      {/* Armored torso & helmet */}
+      <rect x="5" y="6" width="12" height="10" fill={c.main} />
+      <rect x="15" y="6" width="2" height="10" fill={c.shade} />
+      {/* Visor slit */}
+      <rect x="6" y="8" width="10" height="3" fill="#0f172a" />
+      <rect x="7" y="9" width="3" height="1" fill={eyeGlow} />
+      <rect x="12" y="9" width="3" height="1" fill={eyeGlow} />
+      {/* Core reactor */}
+      <rect x="9" y="13" width="4" height="2" fill={c.belly} />
+      {/* Mech boots */}
+      <rect x="5" y="16" width="4" height="2" fill={c.shade} />
+      <rect x="13" y="16" width="4" height="2" fill={c.shade} />
+    </g>
+  );
+}
+
+function CustomDesignedSprite({ cells }: { cells?: string[] }) {
+  const safeCells = Array.isArray(cells) && cells.length === 144 ? cells : [];
+  return (
+    <g>
+      <rect x="6" y="19" width="10" height="1" fill="#0f172a" opacity="0.55" />
+      {safeCells.map((color, idx) => {
+        if (!color) return null;
+        const col = idx % 12;
+        const row = Math.floor(idx / 12);
+        return (
+          <rect
+            key={idx}
+            x={5 + col}
+            y={6 + row}
+            width="1"
+            height="1"
+            fill={color}
+          />
+        );
+      })}
+    </g>
+  );
+}
+
+function renderAvatarSprite(
+  avatar: PetAvatarId,
+  stage: EvolutionStage,
+  mood: PetMood,
+  palette: PetPaletteId,
+  customSprite?: string[],
+): { node: React.ReactNode; eyeY: number } {
+  if (avatar === 'custom') {
+    return { node: <CustomDesignedSprite cells={customSprite} />, eyeY: 9 };
+  }
+  if (avatar === 'neko') return { node: <NekoSprite mood={mood} palette={palette} />, eyeY: 10 };
+  if (avatar === 'capybara')
+    return { node: <CapybaraSprite mood={mood} palette={palette} />, eyeY: 9 };
+  if (avatar === 'shiba') return { node: <ShibaSprite mood={mood} palette={palette} />, eyeY: 10 };
+  if (avatar === 'axolotl')
+    return { node: <AxolotlSprite mood={mood} palette={palette} />, eyeY: 9 };
+  if (avatar === 'bot') return { node: <RoboBuddySprite mood={mood} palette={palette} />, eyeY: 9 };
+  if (avatar === 'ghost')
+    return { node: <CozyGhostSprite mood={mood} palette={palette} />, eyeY: 10 };
+  if (avatar === 'fox') return { node: <KitsuneSprite mood={mood} palette={palette} />, eyeY: 10 };
+  if (avatar === 'alien')
+    return { node: <CosmoAlienSprite mood={mood} palette={palette} />, eyeY: 8 };
+  if (avatar === 'mecha')
+    return { node: <MechaKingSprite mood={mood} palette={palette} />, eyeY: 9 };
+
+  // Classic evolving line
+  if (stage === 'Astral Emperor') {
+    return { node: <AstralEmperorSprite mood={mood} palette={palette} />, eyeY: 8 };
+  }
+  if (stage === 'Cosmic Leviathan') {
+    return { node: <CosmicLeviathanSprite mood={mood} palette={palette} />, eyeY: 9 };
+  }
+  if (stage === 'Cyber Phoenix') {
+    return { node: <CyberPhoenixSprite mood={mood} palette={palette} />, eyeY: 9 };
+  }
+  if (stage === 'Tab Dragon') {
+    return { node: <TabDragonSprite mood={mood} palette={palette} />, eyeY: 9 };
+  }
+  if (stage === 'Sproutling') {
+    return { node: <SproutlingSprite mood={mood} palette={palette} />, eyeY: 10 };
+  }
+  return { node: <PixelEggSprite mood={mood} palette={palette} />, eyeY: 10 };
 }
 
 export const PetSprite: React.FC<PetSpriteProps> = ({
@@ -402,9 +1046,31 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
   size = 112,
   showSpeechBubble = true,
   feedBurst = null,
+  customization,
+  customSprite,
 }) => {
+  const avatar: PetAvatarId = customization?.avatar ?? 'classic';
+  const accessory: PetAccessoryId = customization?.accessory ?? 'none';
+  const palette: PetPaletteId = customization?.palette ?? 'default';
+
   const animClass = `tht-anim-${mood}`;
   const speech = buildSpeechLine(mood, tabCount, oldestTabTitle, oldestTabAge);
+  const { node: avatarNode, eyeY } = renderAvatarSprite(
+    avatar,
+    stage,
+    mood,
+    palette,
+    customSprite,
+  );
+
+  const moodHex =
+    mood === 'critical'
+      ? '#ef4444'
+      : mood === 'sick'
+        ? '#f97316'
+        : mood === 'sweating'
+          ? '#f59e0b'
+          : '#22c55e';
 
   return (
     <div
@@ -423,15 +1089,7 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
             position: 'relative',
             width: '100%',
             background: '#0f172a',
-            border: `2px solid ${
-              mood === 'critical'
-                ? '#ef4444'
-                : mood === 'sick'
-                  ? '#f97316'
-                  : mood === 'sweating'
-                    ? '#f59e0b'
-                    : '#22c55e'
-            }`,
+            border: `2px solid ${moodHex}`,
             borderRadius: '6px',
             padding: '7px 10px',
             fontSize: '11px',
@@ -454,24 +1112,8 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
               width: '8px',
               height: '8px',
               background: '#0f172a',
-              borderRight: `2px solid ${
-                mood === 'critical'
-                  ? '#ef4444'
-                  : mood === 'sick'
-                    ? '#f97316'
-                    : mood === 'sweating'
-                      ? '#f59e0b'
-                      : '#22c55e'
-              }`,
-              borderBottom: `2px solid ${
-                mood === 'critical'
-                  ? '#ef4444'
-                  : mood === 'sick'
-                    ? '#f97316'
-                    : mood === 'sweating'
-                      ? '#f59e0b'
-                      : '#22c55e'
-              }`,
+              borderRight: `2px solid ${moodHex}`,
+              borderBottom: `2px solid ${moodHex}`,
             }}
           />
         </div>
@@ -555,9 +1197,9 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
             shapeRendering="crispEdges"
             xmlns="http://www.w3.org/2000/svg"
           >
-            {stage === 'Pixel Egg' && <PixelEggSprite mood={mood} />}
-            {stage === 'Sproutling' && <SproutlingSprite mood={mood} />}
-            {stage === 'Tab Dragon' && <TabDragonSprite mood={mood} />}
+            {avatarNode}
+            <AccessoryOverlay accessory={accessory} eyeY={eyeY} />
+            <MoodOverlay mood={mood} />
           </svg>
         </div>
       </div>

@@ -1,18 +1,31 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { PetSprite, type FeedBurstEvent } from '../components/PetSprite';
+import { CustomPetDesigner } from '../components/CustomPetDesigner';
 import {
+  CUSTOM_DESIGNER_MIN_LEVEL,
   MOOD_COLORS,
   MOOD_LABELS,
   OVERLAY_HP_THRESHOLD,
+  PET_ACCESSORIES,
+  PET_AVATARS,
+  PET_PALETTES,
+  PET_THEMES,
   STORAGE_KEY,
   computeEvolutionProgress,
   computeEvolutionStage,
+  computeLevelInfo,
   computeMood,
   loadPetState,
+  saveCustomSprite,
+  updatePetCustomization,
   type CryoVaultEntry,
   type GroupByDomainResult,
+  type PetAccessoryId,
+  type PetAvatarId,
+  type PetPaletteId,
   type PetState,
+  type PetThemeId,
   type PurgeResult,
   type ReviveResult,
   type ZapResult,
@@ -262,7 +275,8 @@ const CornerOverlay: React.FC = () => {
   const [petState, setPetState] = useState<PetState | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('bubble');
-  const [guideOpen, setGuideOpen] = useState(false);
+  const [subView, setSubView] = useState<'main' | 'guide' | 'customize' | 'designer'>('main');
+  const [nameDraft, setNameDraft] = useState('Tabby');
   const [prefs, setPrefs] = useState<WidgetPrefs>(DEFAULT_PREFS);
   const [isDragging, setIsDragging] = useState(false);
   const [notice, setNotice] = useState<BubbleNotice | null>(null);
@@ -542,6 +556,7 @@ const CornerOverlay: React.FC = () => {
         const prev = prevStateRef.current;
         prevStateRef.current = next;
         setPetState(next);
+        setNameDraft(next.name);
 
         if (!prev) {
           if (next.hp < OVERLAY_HP_THRESHOLD) {
@@ -556,6 +571,8 @@ const CornerOverlay: React.FC = () => {
 
         const prevStage = computeEvolutionStage(prev.xp);
         const nextStage = computeEvolutionStage(next.xp);
+        const prevLevel = computeLevelInfo(prev.xp).level;
+        const nextLevel = computeLevelInfo(next.xp).level;
         const xpDelta = next.xp - prev.xp;
         const hpDelta = next.hp - prev.hp;
         const tabDelta = next.lastKnownTabCount - prev.lastKnownTabCount;
@@ -563,7 +580,11 @@ const CornerOverlay: React.FC = () => {
         if (nextStage !== prevStage) {
           triggerReaction();
           triggerBurst('EVOLVED!');
-          showNotice(`I evolved into ${nextStage}! ✨`, 'happy');
+          showNotice(`I evolved into ${nextStage}! ✨ (Lv.${nextLevel})`, 'happy');
+        } else if (nextLevel > prevLevel) {
+          triggerReaction();
+          triggerBurst(`LV.${nextLevel}!`);
+          showNotice(`Level Up! Now Lv.${nextLevel} — check 🎨 for new unlocks!`, 'happy');
         } else if (xpDelta > 0 || hpDelta > 0) {
           triggerReaction();
           triggerBurst(hpDelta > 0 ? `+${hpDelta} HP` : `+${xpDelta} XP`);
@@ -708,6 +729,45 @@ const CornerOverlay: React.FC = () => {
     }
   };
 
+  const handleQuickCustomize = async (patch: {
+    name?: string;
+    avatar?: PetAvatarId;
+    accessory?: PetAccessoryId;
+    palette?: PetPaletteId;
+    theme?: PetThemeId;
+  }) => {
+    try {
+      const updated = await updatePetCustomization(patch);
+      setPetState(updated);
+      setNameDraft(updated.name);
+      triggerReaction();
+      if (patch.name !== undefined) {
+        showNotice(`Renamed to "${updated.name}"!`, 'happy');
+      }
+    } catch {
+      showNotice('Could not update customization.', 'warn');
+    }
+  };
+
+  const handleSaveCustomDesign = async (cells: string[]) => {
+    try {
+      const updated = await saveCustomSprite(cells, true);
+      setPetState(updated);
+      setSubView('main');
+      triggerReaction();
+      triggerBurst('CUSTOM!');
+      showNotice('Custom Tamagotchi saved & equipped! ✏️', 'happy');
+    } catch {
+      showNotice('Could not save custom design.', 'warn');
+    }
+  };
+
+  const handleWidgetHeadpat = () => {
+    triggerReaction();
+    triggerBurst('♥ PAT!');
+    showNotice(`${petState?.name ?? 'Tabby'} loves the headpats! ♥`, 'happy');
+  };
+
   if (!petState || !petState.cornerOverlayEnabled || dismissed) {
     return null;
   }
@@ -715,8 +775,11 @@ const CornerOverlay: React.FC = () => {
   const tabCount = petState.lastKnownTabCount;
   const mood = computeMood(petState.hp, tabCount);
   const evolution = computeEvolutionProgress(petState.xp);
+  const levelInfo = computeLevelInfo(petState.xp);
   const stage = evolution.stage;
   const accentColor = MOOD_COLORS[mood];
+  const activeTheme =
+    PET_THEMES.find((t) => t.id === petState.customization.theme) ?? PET_THEMES[0]!;
   const noticeBorder =
     notice?.tone === 'warn'
       ? '#ef4444'
@@ -787,6 +850,8 @@ const CornerOverlay: React.FC = () => {
             hp={petState.hp}
             size={22}
             showSpeechBubble={false}
+            customization={petState.customization}
+            customSprite={petState.customSprite}
           />
           <span style={{ color: accentColor }}>{tabCount}</span>
           <span style={{ color: '#94a3b8', fontSize: '10px' }}>▲</span>
@@ -952,6 +1017,20 @@ const CornerOverlay: React.FC = () => {
               <span
                 style={{
                   fontSize: '9px',
+                  fontWeight: 900,
+                  padding: '2px 5px',
+                  borderRadius: '4px',
+                  background: 'rgba(250, 204, 21, 0.16)',
+                  border: '1px solid #facc15',
+                  color: '#fef08a',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                LV.{levelInfo.level}
+              </span>
+              <span
+                style={{
+                  fontSize: '9px',
                   fontWeight: 700,
                   padding: '2px 6px',
                   borderRadius: '4px',
@@ -970,13 +1049,28 @@ const CornerOverlay: React.FC = () => {
               <button
                 type="button"
                 className="tht-icon-btn"
-                onClick={() => setGuideOpen((prev) => !prev)}
-                title={guideOpen ? 'Back to Tabby' : 'How Tabby Works (Care Guide)'}
-                aria-label={guideOpen ? 'Close Care Guide' : 'Open Care Guide'}
+                onClick={() =>
+                  setSubView((prev) => (prev === 'customize' ? 'main' : 'customize'))
+                }
+                title={subView === 'customize' ? 'Back to Tabby' : 'Customize Avatar, Hats & Skins'}
+                aria-label="Customize pet"
                 style={{
-                  borderColor: guideOpen ? '#facc15' : '#334155',
+                  borderColor: subView === 'customize' ? '#facc15' : '#334155',
+                  background: subView === 'customize' ? 'rgba(250, 204, 21, 0.18)' : '#131c2e',
+                }}
+              >
+                🎨
+              </button>
+              <button
+                type="button"
+                className="tht-icon-btn"
+                onClick={() => setSubView((prev) => (prev === 'guide' ? 'main' : 'guide'))}
+                title={subView === 'guide' ? 'Back to Tabby' : 'How Tabby Works (Care Guide)'}
+                aria-label={subView === 'guide' ? 'Close Care Guide' : 'Open Care Guide'}
+                style={{
+                  borderColor: subView === 'guide' ? '#facc15' : '#334155',
                   color: '#fde047',
-                  background: guideOpen ? 'rgba(250, 204, 21, 0.18)' : '#131c2e',
+                  background: subView === 'guide' ? 'rgba(250, 204, 21, 0.18)' : '#131c2e',
                 }}
               >
                 ?
@@ -1037,8 +1131,296 @@ const CornerOverlay: React.FC = () => {
             </div>
           </div>
 
-          {/* Care Guide view OR normal panel body */}
-          {guideOpen ? (
+          {/* Designer / Customize / Care Guide / Normal panel body */}
+          {subView === 'designer' ? (
+            <CustomPetDesigner
+              initialCells={petState.customSprite}
+              stage={stage}
+              mood={mood}
+              tabCount={tabCount}
+              hp={petState.hp}
+              customization={petState.customization}
+              themeBackground={activeTheme.background}
+              onSave={handleSaveCustomDesign}
+              onBack={() => setSubView('customize')}
+            />
+          ) : subView === 'customize' ? (
+            <div
+              className="tht-vault-scroll"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+                maxHeight: '340px',
+                overflowY: 'auto',
+                paddingRight: '2px',
+              }}
+            >
+              {/* Custom Pet Name */}
+              <div style={{ display: 'flex', gap: '4px' }}>
+                <input
+                  type="text"
+                  maxLength={16}
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      void handleQuickCustomize({ name: nameDraft });
+                    }
+                  }}
+                  placeholder="Pet name..."
+                  aria-label="Custom pet name"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    padding: '4px 7px',
+                    borderRadius: '5px',
+                    border: '1px solid #334155',
+                    background: '#0f172a',
+                    color: '#f8fafc',
+                    fontFamily: 'inherit',
+                    fontSize: '10.5px',
+                    fontWeight: 700,
+                  }}
+                />
+                <button
+                  type="button"
+                  className="tht-mini-btn"
+                  onClick={() => void handleQuickCustomize({ name: nameDraft })}
+                  style={{
+                    padding: '4px 8px',
+                    borderRadius: '5px',
+                    border: '1px solid #22c55e',
+                    background: 'rgba(34, 197, 94, 0.18)',
+                    color: '#86efac',
+                    fontFamily: 'inherit',
+                    fontSize: '9.5px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Rename
+                </button>
+              </div>
+
+              {/* Design Your Own Tamagotchi Button (Unlocks Lv. 5) */}
+              <button
+                type="button"
+                disabled={levelInfo.level < CUSTOM_DESIGNER_MIN_LEVEL}
+                className="tht-mini-btn"
+                onClick={() => setSubView('designer')}
+                title={
+                  levelInfo.level >= CUSTOM_DESIGNER_MIN_LEVEL
+                    ? 'Draw your own 12×12 pixel Tamagotchi!'
+                    : `Unlocks at Level ${CUSTOM_DESIGNER_MIN_LEVEL}`
+                }
+                style={{
+                  width: '100%',
+                  padding: '6px 8px',
+                  borderRadius: '6px',
+                  border: `1.5px ${levelInfo.level >= CUSTOM_DESIGNER_MIN_LEVEL ? 'solid #c084fc' : 'dashed #334155'}`,
+                  background:
+                    levelInfo.level >= CUSTOM_DESIGNER_MIN_LEVEL
+                      ? 'rgba(168, 85, 247, 0.22)'
+                      : '#0f172a',
+                  color:
+                    levelInfo.level >= CUSTOM_DESIGNER_MIN_LEVEL ? '#f3e8ff' : '#64748b',
+                  fontFamily: 'inherit',
+                  fontSize: '10px',
+                  fontWeight: 900,
+                  cursor:
+                    levelInfo.level >= CUSTOM_DESIGNER_MIN_LEVEL ? 'pointer' : 'not-allowed',
+                }}
+              >
+                {levelInfo.level >= CUSTOM_DESIGNER_MIN_LEVEL
+                  ? '✏️ Design Your Own Tamagotchi'
+                  : `🔒 Design Your Own (Lv.${CUSTOM_DESIGNER_MIN_LEVEL})`}
+              </button>
+              <div
+                style={{
+                  padding: '6px 8px',
+                  borderRadius: '6px',
+                  background: 'rgba(250, 204, 21, 0.1)',
+                  border: '1px solid #facc15',
+                  fontSize: '9.5px',
+                  color: '#fef08a',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
+                <span>
+                  ⭐ LV.{levelInfo.level} ({levelInfo.currentXp}/{levelInfo.nextLevelXp} XP)
+                </span>
+                <span style={{ color: '#93c5fd', fontSize: '8.5px' }}>Per-species gear</span>
+              </div>
+
+              <div style={{ fontSize: '10px', fontWeight: 900, color: '#38bdf8' }}>
+                AVATAR SPECIES
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
+                {PET_AVATARS.map((item) => {
+                  const unlocked = levelInfo.level >= item.minLevel;
+                  const active = petState.customization.avatar === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={!unlocked}
+                      className="tht-mini-btn"
+                      onClick={() => void handleQuickCustomize({ avatar: item.id })}
+                      title={unlocked ? item.label : `Unlocks at Level ${item.minLevel}`}
+                      style={{
+                        padding: '5px 4px',
+                        borderRadius: '5px',
+                        border: `1px ${unlocked ? 'solid' : 'dashed'} ${active ? '#facc15' : '#334155'}`,
+                        background: active ? 'rgba(250, 204, 21, 0.16)' : '#0f172a',
+                        color: active ? '#fef08a' : unlocked ? '#cbd5e1' : '#64748b',
+                        fontFamily: 'inherit',
+                        fontSize: '9.5px',
+                        fontWeight: 800,
+                        cursor: unlocked ? 'pointer' : 'not-allowed',
+                      }}
+                    >
+                      {unlocked ? `${item.emoji} ${item.label}` : `🔒 Lv.${item.minLevel}`}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ fontSize: '10px', fontWeight: 900, color: '#38bdf8' }}>
+                HATS &amp; ACCESSORIES
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
+                {PET_ACCESSORIES.map((item) => {
+                  const unlocked = levelInfo.level >= item.minLevel;
+                  const active = petState.customization.accessory === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={!unlocked}
+                      className="tht-mini-btn"
+                      onClick={() => void handleQuickCustomize({ accessory: item.id })}
+                      title={unlocked ? item.label : `Unlocks at Level ${item.minLevel}`}
+                      style={{
+                        padding: '5px 4px',
+                        borderRadius: '5px',
+                        border: `1px ${unlocked ? 'solid' : 'dashed'} ${active ? '#facc15' : '#334155'}`,
+                        background: active ? 'rgba(250, 204, 21, 0.16)' : '#0f172a',
+                        color: active ? '#fef08a' : unlocked ? '#cbd5e1' : '#64748b',
+                        fontFamily: 'inherit',
+                        fontSize: '9.5px',
+                        fontWeight: 800,
+                        cursor: unlocked ? 'pointer' : 'not-allowed',
+                      }}
+                    >
+                      {unlocked ? `${item.emoji} ${item.label}` : `🔒 Lv.${item.minLevel}`}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ fontSize: '10px', fontWeight: 900, color: '#38bdf8' }}>COLOR SKIN</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
+                {PET_PALETTES.map((item) => {
+                  const unlocked = levelInfo.level >= item.minLevel;
+                  const active = petState.customization.palette === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={!unlocked}
+                      className="tht-mini-btn"
+                      onClick={() => void handleQuickCustomize({ palette: item.id })}
+                      title={unlocked ? item.label : `Unlocks at Level ${item.minLevel}`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '4px',
+                        padding: '5px 4px',
+                        borderRadius: '5px',
+                        border: `1px ${unlocked ? 'solid' : 'dashed'} ${active ? '#facc15' : '#334155'}`,
+                        background: active ? 'rgba(250, 204, 21, 0.16)' : '#0f172a',
+                        color: active ? '#fef08a' : unlocked ? '#cbd5e1' : '#64748b',
+                        fontFamily: 'inherit',
+                        fontSize: '9.5px',
+                        fontWeight: 800,
+                        cursor: unlocked ? 'pointer' : 'not-allowed',
+                      }}
+                    >
+                      {unlocked ? (
+                        <span
+                          style={{
+                            width: '8px',
+                            height: '8px',
+                            borderRadius: '999px',
+                            background: item.swatch,
+                            display: 'inline-block',
+                          }}
+                        />
+                      ) : (
+                        <span>🔒</span>
+                      )}
+                      {unlocked ? item.label : `Lv.${item.minLevel}`}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ fontSize: '10px', fontWeight: 900, color: '#38bdf8' }}>STAGE THEME</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
+                {PET_THEMES.map((item) => {
+                  const unlocked = levelInfo.level >= item.minLevel;
+                  const active = petState.customization.theme === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={!unlocked}
+                      className="tht-mini-btn"
+                      onClick={() => void handleQuickCustomize({ theme: item.id })}
+                      title={unlocked ? item.label : `Unlocks at Level ${item.minLevel}`}
+                      style={{
+                        padding: '5px 4px',
+                        borderRadius: '5px',
+                        border: `1px ${unlocked ? 'solid' : 'dashed'} ${active ? '#facc15' : '#334155'}`,
+                        background: active ? 'rgba(250, 204, 21, 0.16)' : '#0f172a',
+                        color: active ? '#fef08a' : unlocked ? '#cbd5e1' : '#64748b',
+                        fontFamily: 'inherit',
+                        fontSize: '9.5px',
+                        fontWeight: 800,
+                        cursor: unlocked ? 'pointer' : 'not-allowed',
+                      }}
+                    >
+                      {unlocked ? item.label : `🔒 Lv.${item.minLevel}`}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                className="tht-mini-btn"
+                onClick={() => setSubView('main')}
+                style={{
+                  width: '100%',
+                  padding: '6px 8px',
+                  borderRadius: '6px',
+                  border: '1px solid #38bdf8',
+                  background: 'rgba(56, 189, 248, 0.16)',
+                  color: '#bae6fd',
+                  fontFamily: 'inherit',
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                ← Back to {petState.name}
+              </button>
+            </div>
+          ) : subView === 'guide' ? (
             <div
               className="tht-vault-scroll"
               style={{
@@ -1127,7 +1509,7 @@ const CornerOverlay: React.FC = () => {
               <button
                 type="button"
                 className="tht-mini-btn"
-                onClick={() => setGuideOpen(false)}
+                onClick={() => setSubView('main')}
                 style={{
                   width: '100%',
                   padding: '6px 8px',
@@ -1169,7 +1551,7 @@ const CornerOverlay: React.FC = () => {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setGuideOpen(true)}
+                    onClick={() => setSubView('guide')}
                     style={{
                       alignSelf: 'flex-start',
                       padding: '2px 6px',
@@ -1210,14 +1592,17 @@ const CornerOverlay: React.FC = () => {
           {/* Full Mode: Big interactive Pet Stage + speech bubble */}
           {isFull && (
             <div
+              onClick={handleWidgetHeadpat}
+              title={`Click to pet ${petState.name}!`}
               style={{
-                background: 'radial-gradient(circle at 50% 35%, #132238 0%, #080d18 85%)',
+                background: activeTheme.background,
                 border: '1px solid #1e293b',
                 borderRadius: '10px',
                 padding: '12px 10px',
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
+                cursor: 'pointer',
               }}
             >
               <PetSprite
@@ -1228,6 +1613,8 @@ const CornerOverlay: React.FC = () => {
                 size={112}
                 showSpeechBubble
                 feedBurst={feedBurst}
+                customization={petState.customization}
+                customSprite={petState.customSprite}
               />
             </div>
           )}
@@ -1527,7 +1914,7 @@ const CornerOverlay: React.FC = () => {
             width: `${prefs.petSize}px`,
             height: `${prefs.petSize}px`,
             borderRadius: '50%',
-            background: 'radial-gradient(circle at 30% 25%, #162238 0%, #09101d 75%)',
+            background: activeTheme.background,
             border: `2.5px solid ${accentColor}`,
             boxShadow: `0 8px 24px rgba(0, 0, 0, 0.55), 0 0 14px ${accentColor}44`,
             display: 'flex',
@@ -1547,6 +1934,8 @@ const CornerOverlay: React.FC = () => {
             size={spriteInsideFab}
             showSpeechBubble={false}
             feedBurst={feedBurst}
+            customization={petState.customization}
+            customSprite={petState.customSprite}
           />
 
           {/* Mini live tab-count badge */}
