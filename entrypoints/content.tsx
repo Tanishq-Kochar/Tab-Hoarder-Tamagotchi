@@ -18,6 +18,22 @@ import {
   type ZapResult,
 } from '../utils/petEngine';
 
+import {
+  HEAL_ACTIONS,
+  SITUATION_PLAYBOOK,
+  TICK_RULES,
+  type GuideItem,
+} from '../utils/guideContent';
+
+const TONE_HEX: Record<GuideItem['tone'], string> = {
+  green: '#4ade80',
+  amber: '#fbbf24',
+  orange: '#fb923c',
+  red: '#f87171',
+  cyan: '#38bdf8',
+  purple: '#c084fc',
+};
+
 interface BubbleNotice {
   id: number;
   text: string;
@@ -246,6 +262,7 @@ const CornerOverlay: React.FC = () => {
   const [petState, setPetState] = useState<PetState | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('bubble');
+  const [guideOpen, setGuideOpen] = useState(false);
   const [prefs, setPrefs] = useState<WidgetPrefs>(DEFAULT_PREFS);
   const [isDragging, setIsDragging] = useState(false);
   const [notice, setNotice] = useState<BubbleNotice | null>(null);
@@ -953,6 +970,20 @@ const CornerOverlay: React.FC = () => {
               <button
                 type="button"
                 className="tht-icon-btn"
+                onClick={() => setGuideOpen((prev) => !prev)}
+                title={guideOpen ? 'Back to Tabby' : 'How Tabby Works (Care Guide)'}
+                aria-label={guideOpen ? 'Close Care Guide' : 'Open Care Guide'}
+                style={{
+                  borderColor: guideOpen ? '#facc15' : '#334155',
+                  color: '#fde047',
+                  background: guideOpen ? 'rgba(250, 204, 21, 0.18)' : '#131c2e',
+                }}
+              >
+                ?
+              </button>
+              <button
+                type="button"
+                className="tht-icon-btn"
                 onClick={() => stepPetSize(-1)}
                 title="Shrink floating pet"
                 aria-label="Shrink floating pet"
@@ -1006,18 +1037,169 @@ const CornerOverlay: React.FC = () => {
             </div>
           </div>
 
-          {/* Mood + Tab Count + XP + Streak bar */}
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              fontSize: '11px',
-              color: '#cbd5e1',
-              flexWrap: 'wrap',
-              gap: '4px',
-            }}
-          >
+          {/* Care Guide view OR normal panel body */}
+          {guideOpen ? (
+            <div
+              className="tht-vault-scroll"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+                maxHeight: '340px',
+                overflowY: 'auto',
+                paddingRight: '2px',
+              }}
+            >
+              <div
+                style={{
+                  padding: '7px 8px',
+                  borderRadius: '6px',
+                  background: 'rgba(250, 204, 21, 0.1)',
+                  border: '1px solid #facc15',
+                  fontSize: '10.5px',
+                  color: '#fef08a',
+                  lineHeight: 1.35,
+                }}
+              >
+                <strong>📖 Care Guide:</strong> Keep tabs tidy to heal HP, earn XP, and evolve!
+              </div>
+
+              {[
+                { heading: '1. Instant Heal & XP', items: HEAL_ACTIONS },
+                { heading: '2. 15-Min Auto Tick', items: TICK_RULES },
+                { heading: '3. What To Do', items: SITUATION_PLAYBOOK },
+              ].map((section) => (
+                <div
+                  key={section.heading}
+                  style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}
+                >
+                  <div
+                    style={{
+                      fontSize: '10px',
+                      fontWeight: 900,
+                      color: '#38bdf8',
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    {section.heading}
+                  </div>
+                  {section.items.map((item) => {
+                    const color = TONE_HEX[item.tone];
+                    return (
+                      <div
+                        key={item.badge}
+                        style={{
+                          padding: '5px 7px',
+                          borderRadius: '6px',
+                          background: '#0f172a',
+                          border: '1px solid #1e293b',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '2px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                          <span
+                            style={{
+                              fontSize: '8.5px',
+                              fontWeight: 900,
+                              padding: '1px 4px',
+                              borderRadius: '3px',
+                              color,
+                              border: `1px solid ${color}`,
+                            }}
+                          >
+                            {item.badge}
+                          </span>
+                          <span style={{ fontSize: '10px', fontWeight: 800, color: '#f1f5f9' }}>
+                            {item.title}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '9.5px', color: '#94a3b8', lineHeight: 1.35 }}>
+                          {item.detail}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+
+              <button
+                type="button"
+                className="tht-mini-btn"
+                onClick={() => setGuideOpen(false)}
+                style={{
+                  width: '100%',
+                  padding: '6px 8px',
+                  borderRadius: '6px',
+                  border: '1px solid #38bdf8',
+                  background: 'rgba(56, 189, 248, 0.16)',
+                  color: '#bae6fd',
+                  fontFamily: 'inherit',
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                ← Back to {petState.name}
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* 0-HP Rescue Hint */}
+              {petState.hp === 0 && (
+                <div
+                  role="alert"
+                  style={{
+                    padding: '7px 8px',
+                    borderRadius: '6px',
+                    background: 'rgba(239, 68, 68, 0.16)',
+                    border: '1px solid #ef4444',
+                    fontSize: '10px',
+                    lineHeight: 1.35,
+                    color: '#fecaca',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px',
+                  }}
+                >
+                  <span>
+                    <strong>0 HP!</strong> Zap Dupes, Purge 48h+, or Tidy by Domain to heal now —
+                    and close tabs to ≤10 to auto-heal (+4 HP / 15m).
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setGuideOpen(true)}
+                    style={{
+                      alignSelf: 'flex-start',
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      border: '1px solid #f87171',
+                      background: 'rgba(239, 68, 68, 0.25)',
+                      color: '#ffffff',
+                      fontFamily: 'inherit',
+                      fontSize: '9.5px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Open Care Guide →
+                  </button>
+                </div>
+              )}
+
+              {/* Mood + Tab Count + XP + Streak bar */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  fontSize: '11px',
+                  color: '#cbd5e1',
+                  flexWrap: 'wrap',
+                  gap: '4px',
+                }}
+              >
             <span style={{ color: accentColor, fontWeight: 800 }}>● {MOOD_LABELS[mood]}</span>
             <span>
               {tabCount} {tabCount === 1 ? 'TAB' : 'TABS'} · ★ {petState.xp} XP · 🔥{' '}
@@ -1259,6 +1441,8 @@ const CornerOverlay: React.FC = () => {
             >
               {notice.text}
             </div>
+          )}
+            </>
           )}
         </div>
       )}

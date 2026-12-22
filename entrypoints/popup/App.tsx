@@ -26,6 +26,12 @@ import {
   type ZapResult,
 } from '../../utils/petEngine';
 import { playEvolutionFanfare, playFeedChime, playLaserZap } from '../../utils/sfx';
+import {
+  HEAL_ACTIONS,
+  SITUATION_PLAYBOOK,
+  TICK_RULES,
+  type GuideItem,
+} from '../../utils/guideContent';
 
 interface SegmentedBarProps {
   label: string;
@@ -124,6 +130,7 @@ export default function App() {
   const [isZapping, setIsZapping] = useState(false);
   const [isTidying, setIsTidying] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [feedBurst, setFeedBurst] = useState<FeedBurstEvent | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const burstTimerRef = useRef<number | null>(null);
@@ -457,6 +464,16 @@ export default function App() {
             </span>
             <button
               type="button"
+              className={`guide-toggle-btn ${guideOpen ? 'guide-active' : ''}`}
+              onClick={() => setGuideOpen((prev) => !prev)}
+              aria-label={guideOpen ? 'Close Tabby Care Guide' : 'Open Tabby Care Guide'}
+              aria-pressed={guideOpen}
+              title={guideOpen ? 'Back to HUD' : 'How Tabby Works (Care Guide)'}
+            >
+              {guideOpen ? '✕' : '?'}
+            </button>
+            <button
+              type="button"
               className={`sfx-toggle-btn ${petState.soundEnabled ? '' : 'sfx-muted'}`}
               onClick={() => void handleToggleSound()}
               aria-label={petState.soundEnabled ? 'Mute 8-bit sound effects' : 'Unmute 8-bit sound effects'}
@@ -477,7 +494,87 @@ export default function App() {
         </div>
       </header>
 
-      <section className="pet-stage">
+      {guideOpen ? (
+        <section className="guide-panel" aria-label="Tabby Care Guide">
+          <div className="guide-hero">
+            <div className="guide-hero-title">📖 Tabby Care Guide</div>
+            <p className="guide-hero-sub">
+              Keep tabs tidy to keep {petState.name} healthy, heal HP, and evolve!
+            </p>
+          </div>
+
+          <div className="guide-section">
+            <div className="guide-section-title">1. Instant Ways to Heal HP &amp; Gain XP</div>
+            <ul className="guide-list">
+              {HEAL_ACTIONS.map((item: GuideItem) => (
+                <li key={item.badge} className="guide-item">
+                  <div className="guide-item-top">
+                    <span className={`guide-badge guide-tone-${item.tone}`}>{item.badge}</span>
+                    <span className="guide-item-title">{item.title}</span>
+                  </div>
+                  <p className="guide-item-detail">{item.detail}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="guide-section">
+            <div className="guide-section-title">2. Why HP Changes (Every 15 Min)</div>
+            <ul className="guide-list">
+              {TICK_RULES.map((item: GuideItem) => (
+                <li key={item.badge} className="guide-item">
+                  <div className="guide-item-top">
+                    <span className={`guide-badge guide-tone-${item.tone}`}>{item.badge}</span>
+                    <span className="guide-item-title">{item.title}</span>
+                  </div>
+                  <p className="guide-item-detail">{item.detail}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="guide-section">
+            <div className="guide-section-title">3. What To Do In Each Situation</div>
+            <ul className="guide-list">
+              {SITUATION_PLAYBOOK.map((item: GuideItem) => (
+                <li key={item.badge} className="guide-item">
+                  <div className="guide-item-top">
+                    <span className={`guide-badge guide-tone-${item.tone}`}>{item.badge}</span>
+                    <span className="guide-item-title">{item.title}</span>
+                  </div>
+                  <p className="guide-item-detail">{item.detail}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <button
+            type="button"
+            className="guide-back-btn"
+            onClick={() => setGuideOpen(false)}
+          >
+            ← Back to {petState.name}
+          </button>
+        </section>
+      ) : (
+        <>
+          {petState.hp === 0 && (
+            <div className="rescue-banner" role="alert">
+              <div className="rescue-banner-text">
+                <strong>0 HP!</strong> {petState.name} is exhausted — Zap Dupes, Purge 48h+, or
+                Tidy by Domain to heal now, and close tabs to ≤10 to auto-heal (+4 HP / 15m).
+              </div>
+              <button
+                type="button"
+                className="rescue-guide-link"
+                onClick={() => setGuideOpen(true)}
+              >
+                Full Guide →
+              </button>
+            </div>
+          )}
+
+          <section className="pet-stage">
         <div className="stage-meta">
           <span className="mood-pill" style={{ color: moodColor }}>
             <span className="mood-dot" />
@@ -673,6 +770,8 @@ export default function App() {
           <span className="toggle-knob" />
         </button>
       </footer>
+        </>
+      )}
     </main>
   );
 }

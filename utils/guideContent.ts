@@ -1,0 +1,102 @@
+import {
+  CRYO_VAULT_MAX_ENTRIES,
+  HP_FOR_DOMAIN_TIDY,
+  HP_PER_PURGED_TAB,
+  HP_PER_ZAPPED_DUPLICATE,
+  LOW_TAB_STREAK_LIMIT,
+  TICK_PERIOD_MINUTES,
+  XP_FOR_DOMAIN_TIDY,
+  XP_PER_PURGED_TAB,
+  XP_PER_ZAPPED_DUPLICATE,
+} from './petEngine';
+
+export interface GuideItem {
+  badge: string;
+  tone: 'green' | 'amber' | 'orange' | 'red' | 'cyan' | 'purple';
+  title: string;
+  detail: string;
+}
+
+/**
+ * Every-15-minute passive HP/XP tick rules driven by open tab count.
+ */
+export const TICK_RULES: GuideItem[] = [
+  {
+    badge: '0–10 TABS',
+    tone: 'green',
+    title: `+4 HP, +10 XP every ${TICK_PERIOD_MINUTES}m`,
+    detail: 'Tabby stays happy, auto-heals back toward 100 HP, and earns passive XP.',
+  },
+  {
+    badge: '11–25 TABS',
+    tone: 'amber',
+    title: `-2 HP every ${TICK_PERIOD_MINUTES}m`,
+    detail: 'Getting warm (Sweating). Trim tabs or tidy up to stop slow HP drain.',
+  },
+  {
+    badge: '26–40 TABS',
+    tone: 'orange',
+    title: `-6 HP every ${TICK_PERIOD_MINUTES}m`,
+    detail: 'Feverish (Sick). HP drops steadily until you bring tabs down.',
+  },
+  {
+    badge: '41+ TABS',
+    tone: 'red',
+    title: `-12 HP every ${TICK_PERIOD_MINUTES}m`,
+    detail: 'Critical overload! HP drains fast down to 0.',
+  },
+];
+
+/**
+ * Instant heal & XP actions available in both the popup HUD and floating widget.
+ */
+export const HEAL_ACTIONS: GuideItem[] = [
+  {
+    badge: 'PURGE 48h+',
+    tone: 'green',
+    title: `+${HP_PER_PURGED_TAB} HP, +${XP_PER_PURGED_TAB} XP per tab`,
+    detail: `Closes tabs untouched for 48h+ (skips active, pinned & audible tabs) and saves them to Cryo-Vault first.`,
+  },
+  {
+    badge: '⚡ ZAP DUPES',
+    tone: 'amber',
+    title: `+${HP_PER_ZAPPED_DUPLICATE} HP, +${XP_PER_ZAPPED_DUPLICATE} XP per dupe`,
+    detail: 'Closes duplicate URLs while keeping your most recently active or pinned copy.',
+  },
+  {
+    badge: 'TIDY DOMAINS',
+    tone: 'cyan',
+    title: `+${HP_FOR_DOMAIN_TIDY} HP, +${XP_FOR_DOMAIN_TIDY} XP`,
+    detail: 'Groups 2+ unpinned tabs from the same website into color-coded Chrome tab groups.',
+  },
+];
+
+/**
+ * Situation-by-situation playbook so users know what to do at 0 HP, low HP, or when evolving.
+ */
+export const SITUATION_PLAYBOOK: GuideItem[] = [
+  {
+    badge: '0 HP / SOS',
+    tone: 'red',
+    title: 'Tabby never dies permanently — revive HP!',
+    detail: `Hit Zap Dupes, Purge 48h+, or Tidy by Domain for instant HP. Then close tabs to ≤10 so Tabby auto-heals +4 HP every ${TICK_PERIOD_MINUTES}m.`,
+  },
+  {
+    badge: 'AFRAID TO CLOSE?',
+    tone: 'cyan',
+    title: `Use ❄ Cryo-Vault (up to ${CRYO_VAULT_MAX_ENTRIES} tabs)`,
+    detail: 'Every purged stale tab is frozen in Cryo-Vault. Click Revive to reopen any link, or Export .md to save a checklist.',
+  },
+  {
+    badge: 'EVOLUTION',
+    tone: 'purple',
+    title: 'Pixel Egg → Sproutling → Tab Dragon',
+    detail: 'Reach 100 XP to hatch into Sproutling and 500 XP to evolve into Tab Dragon.',
+  },
+  {
+    badge: '🔥 STREAK',
+    tone: 'amber',
+    title: `Keep ≤${LOW_TAB_STREAK_LIMIT} tabs daily`,
+    detail: `Stay at ${LOW_TAB_STREAK_LIMIT} or fewer open tabs to grow your daily streak. Going over ${LOW_TAB_STREAK_LIMIT} resets it.`,
+  },
+];
