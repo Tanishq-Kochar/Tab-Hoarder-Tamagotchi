@@ -285,6 +285,11 @@ export interface PetState {
   customization: PetCustomization;
   speciesLoadouts: Partial<Record<PetAvatarId, SpeciesLoadout>>;
   customSprite: string[];
+  coins: number;
+  hpPotions: number;
+  fullElixirs: number;
+  dailyLoginStreak: number;
+  lastDailyClaimDate: string | null;
 }
 
 export interface StaleTabInfo {
@@ -341,12 +346,103 @@ export const STALE_THRESHOLD_MS = 48 * 60 * 60 * 1000; // 48 hours
 export const LOW_TAB_STREAK_LIMIT = 15;
 export const HP_PER_PURGED_TAB = 5;
 export const XP_PER_PURGED_TAB = 15;
+export const COINS_PER_PURGED_TAB = 10;
 export const HP_PER_ZAPPED_DUPLICATE = 3;
 export const XP_PER_ZAPPED_DUPLICATE = 10;
+export const COINS_PER_ZAPPED_DUPLICATE = 6;
 export const HP_FOR_DOMAIN_TIDY = 5;
 export const XP_FOR_DOMAIN_TIDY = 10;
+export const COINS_FOR_DOMAIN_TIDY = 8;
+export const COINS_PER_HEALTHY_TICK = 5;
+export const STARTER_HP_POTIONS = 3;
+export const HP_POTION_HEAL = 35;
 export const CRYO_VAULT_MAX_ENTRIES = 100;
 export const OVERLAY_HP_THRESHOLD = 40;
+
+export interface DailyRewardTier {
+  day: number;
+  coins: number;
+  xp: number;
+  potions: number;
+  elixirs: number;
+  label: string;
+}
+
+export const DAILY_REWARD_TIERS: DailyRewardTier[] = [
+  { day: 1, coins: 25, xp: 0, potions: 0, elixirs: 0, label: '+25 🪙' },
+  { day: 2, coins: 40, xp: 0, potions: 0, elixirs: 0, label: '+40 🪙' },
+  { day: 3, coins: 60, xp: 0, potions: 1, elixirs: 0, label: '+60 🪙 +1 🧪' },
+  { day: 4, coins: 85, xp: 40, potions: 0, elixirs: 0, label: '+85 🪙 +40 XP' },
+  { day: 5, coins: 110, xp: 0, potions: 1, elixirs: 0, label: '+110 🪙 +1 🧪' },
+  { day: 6, coins: 150, xp: 80, potions: 0, elixirs: 0, label: '+150 🪙 +80 XP' },
+  { day: 7, coins: 250, xp: 150, potions: 0, elixirs: 1, label: '+250 🪙 +1 💖 +150 XP' },
+];
+
+export type ShopItemId = 'hp_potion' | 'full_elixir' | 'xp_cookie' | 'mega_feast';
+
+export interface ShopItem {
+  id: ShopItemId;
+  emoji: string;
+  name: string;
+  cost: number;
+  description: string;
+  type: 'reserve' | 'instant';
+}
+
+export const SHOP_ITEMS: ShopItem[] = [
+  {
+    id: 'hp_potion',
+    emoji: '🧪',
+    name: 'HP Potion',
+    cost: 40,
+    description: `Keep in reserve. Use anytime for +${HP_POTION_HEAL} HP instantly.`,
+    type: 'reserve',
+  },
+  {
+    id: 'full_elixir',
+    emoji: '💖',
+    name: 'Full Elixir',
+    cost: 95,
+    description: 'Keep in reserve. Restores HP to 100/100 instantly.',
+    type: 'reserve',
+  },
+  {
+    id: 'xp_cookie',
+    emoji: '🍪',
+    name: 'XP Cookie',
+    cost: 60,
+    description: 'Feed immediately for +75 XP toward your next level.',
+    type: 'instant',
+  },
+  {
+    id: 'mega_feast',
+    emoji: '🎂',
+    name: 'Mega Feast',
+    cost: 140,
+    description: 'Feed immediately for +200 XP & +25 HP!',
+    type: 'instant',
+  },
+];
+
+export interface DailyClaimResult {
+  claimed: boolean;
+  tier?: DailyRewardTier;
+  state: PetState;
+}
+
+export interface ShopPurchaseResult {
+  purchased: boolean;
+  reason?: string;
+  item?: ShopItem;
+  state: PetState;
+}
+
+export interface PowerUpUseResult {
+  used: boolean;
+  hpGained: number;
+  reason?: string;
+  state: PetState;
+}
 
 export const MOOD_COLORS: Record<PetMood, string> = {
   happy: '#22c55e',
@@ -411,6 +507,11 @@ export function createDefaultPetState(now = Date.now()): PetState {
     customization: { ...DEFAULT_CUSTOMIZATION },
     speciesLoadouts: {},
     customSprite: createDefaultCustomSprite(),
+    coins: 30,
+    hpPotions: STARTER_HP_POTIONS,
+    fullElixirs: 0,
+    dailyLoginStreak: 0,
+    lastDailyClaimDate: null,
   };
 }
 
@@ -956,6 +1057,24 @@ export async function loadPetState(): Promise<PetState> {
     customization: sanitizeCustomization(raw.customization),
     speciesLoadouts: sanitizeSpeciesLoadouts(raw.speciesLoadouts),
     customSprite: sanitizeCustomSprite(raw.customSprite),
+    coins:
+      typeof raw.coins === 'number' && Number.isFinite(raw.coins)
+        ? Math.max(0, Math.floor(raw.coins))
+        : defaults.coins,
+    hpPotions:
+      typeof raw.hpPotions === 'number' && Number.isFinite(raw.hpPotions)
+        ? Math.max(0, Math.floor(raw.hpPotions))
+        : defaults.hpPotions,
+    fullElixirs:
+      typeof raw.fullElixirs === 'number' && Number.isFinite(raw.fullElixirs)
+        ? Math.max(0, Math.floor(raw.fullElixirs))
+        : defaults.fullElixirs,
+    dailyLoginStreak:
+      typeof raw.dailyLoginStreak === 'number' && Number.isFinite(raw.dailyLoginStreak)
+        ? Math.max(0, Math.floor(raw.dailyLoginStreak))
+        : defaults.dailyLoginStreak,
+    lastDailyClaimDate:
+      typeof raw.lastDailyClaimDate === 'string' ? raw.lastDailyClaimDate : null,
   };
 }
 
@@ -1051,6 +1170,8 @@ export async function runHealthTick(): Promise<PetState> {
     const { hpDelta, xpDelta } = getTickDeltas(openTabCount);
     const nextHp = clampHp(state.hp + hpDelta);
     const nextXp = Math.max(0, state.xp + xpDelta);
+    const coinsDelta = openTabCount <= 10 ? COINS_PER_HEALTHY_TICK : 0;
+    const nextCoins = state.coins + coinsDelta;
     const streak = updateStreakForTabCount(state, openTabCount, now);
 
     const nextTabLastActive: Record<string, number> = {};
@@ -1068,6 +1189,7 @@ export async function runHealthTick(): Promise<PetState> {
       ...state,
       hp: nextHp,
       xp: nextXp,
+      coins: nextCoins,
       ...streak,
       tabLastActive: nextTabLastActive,
       lastTick: now,
@@ -1122,6 +1244,7 @@ export async function purgeStaleTabs(): Promise<PurgeResult> {
     const hpGained = nextHp - state.hp;
     const xpGained = closedCount * XP_PER_PURGED_TAB;
     const nextXp = state.xp + xpGained;
+    const nextCoins = state.coins + closedCount * COINS_PER_PURGED_TAB;
 
     const closedSet = new Set(closedIds.map(String));
     const nextTabLastActive: Record<string, number> = {};
@@ -1140,6 +1263,7 @@ export async function purgeStaleTabs(): Promise<PurgeResult> {
       ...state,
       hp: nextHp,
       xp: nextXp,
+      coins: nextCoins,
       ...streak,
       tabLastActive: nextTabLastActive,
       lastKnownTabCount: remainingTabs.length,
@@ -1201,6 +1325,7 @@ export async function closeSingleStaleTab(tabId: number): Promise<PurgeResult> {
     const hpGained = nextHp - state.hp;
     const xpGained = earnedReward ? XP_PER_PURGED_TAB : 0;
     const nextXp = state.xp + xpGained;
+    const nextCoins = state.coins + (earnedReward ? COINS_PER_PURGED_TAB : 0);
 
     const nextTabLastActive: Record<string, number> = {};
     for (const tab of remainingTabs) {
@@ -1216,6 +1341,7 @@ export async function closeSingleStaleTab(tabId: number): Promise<PurgeResult> {
       ...state,
       hp: nextHp,
       xp: nextXp,
+      coins: nextCoins,
       ...streak,
       tabLastActive: nextTabLastActive,
       lastKnownTabCount: remainingTabs.length,
@@ -1330,6 +1456,7 @@ export async function zapDuplicateTabs(): Promise<ZapResult> {
     const hpGained = nextHp - state.hp;
     const xpGained = zappedCount * XP_PER_ZAPPED_DUPLICATE;
     const nextXp = state.xp + xpGained;
+    const nextCoins = state.coins + zappedCount * COINS_PER_ZAPPED_DUPLICATE;
 
     const closedSet = new Set(zappedIds.map(String));
     const nextTabLastActive: Record<string, number> = {};
@@ -1348,6 +1475,7 @@ export async function zapDuplicateTabs(): Promise<ZapResult> {
       ...state,
       hp: nextHp,
       xp: nextXp,
+      coins: nextCoins,
       ...streak,
       tabLastActive: nextTabLastActive,
       lastKnownTabCount: remainingTabs.length,
@@ -1498,6 +1626,7 @@ export async function groupTabsByDomain(): Promise<GroupByDomainResult> {
     const hpGained = nextHp - state.hp;
     const xpGained = XP_FOR_DOMAIN_TIDY;
     const nextXp = state.xp + xpGained;
+    const nextCoins = state.coins + COINS_FOR_DOMAIN_TIDY;
 
     const nextTabLastActive: Record<string, number> = {};
     for (const tab of allTabs) {
@@ -1514,6 +1643,7 @@ export async function groupTabsByDomain(): Promise<GroupByDomainResult> {
       ...state,
       hp: nextHp,
       xp: nextXp,
+      coins: nextCoins,
       ...streak,
       tabLastActive: nextTabLastActive,
       lastKnownTabCount: allTabs.length,
@@ -1716,6 +1846,159 @@ export async function saveCustomSprite(
     };
     await savePetState(nextState);
     return nextState;
+  });
+}
+
+/**
+ * Returns whether today's Daily Login Prize is available and which day (1..7) is next.
+ */
+export function getDailyRewardStatus(
+  state: PetState,
+  now = Date.now(),
+): { canClaim: boolean; nextDay: number; nextTier: DailyRewardTier } {
+  const today = formatLocalDateKey(now);
+  if (state.lastDailyClaimDate === today) {
+    const currentDay = Math.max(1, ((state.dailyLoginStreak - 1) % 7) + 1);
+    return {
+      canClaim: false,
+      nextDay: currentDay,
+      nextTier: DAILY_REWARD_TIERS[currentDay - 1] ?? DAILY_REWARD_TIERS[0]!,
+    };
+  }
+
+  const yesterday = getYesterdayKey(now);
+  const nextStreak = state.lastDailyClaimDate === yesterday ? state.dailyLoginStreak + 1 : 1;
+  const nextDay = ((nextStreak - 1) % 7) + 1;
+  return {
+    canClaim: true,
+    nextDay,
+    nextTier: DAILY_REWARD_TIERS[nextDay - 1] ?? DAILY_REWARD_TIERS[0]!,
+  };
+}
+
+/**
+ * Claims today's escalating 7-day Daily Login Prize (coins, XP, and/or HP power-ups).
+ */
+export async function claimDailyReward(now = Date.now()): Promise<DailyClaimResult> {
+  return enqueueMutation(async () => {
+    const state = await loadPetState();
+    const today = formatLocalDateKey(now);
+    if (state.lastDailyClaimDate === today) {
+      return { claimed: false, state };
+    }
+
+    const yesterday = getYesterdayKey(now);
+    const nextStreak = state.lastDailyClaimDate === yesterday ? state.dailyLoginStreak + 1 : 1;
+    const dayIndex = (nextStreak - 1) % DAILY_REWARD_TIERS.length;
+    const tier = DAILY_REWARD_TIERS[dayIndex] ?? DAILY_REWARD_TIERS[0]!;
+
+    const nextState: PetState = {
+      ...state,
+      coins: state.coins + tier.coins,
+      xp: state.xp + tier.xp,
+      hpPotions: state.hpPotions + tier.potions,
+      fullElixirs: state.fullElixirs + tier.elixirs,
+      dailyLoginStreak: nextStreak,
+      lastDailyClaimDate: today,
+    };
+
+    await savePetState(nextState);
+    return { claimed: true, tier, state: nextState };
+  });
+}
+
+/**
+ * Purchases a Shop item with coins (reserve HP power-ups or instant XP treats).
+ */
+export async function buyShopItem(itemId: ShopItemId): Promise<ShopPurchaseResult> {
+  return enqueueMutation(async () => {
+    const state = await loadPetState();
+    const item = SHOP_ITEMS.find((entry) => entry.id === itemId);
+    if (!item) {
+      return { purchased: false, reason: 'Item not found.', state };
+    }
+    if (state.coins < item.cost) {
+      return {
+        purchased: false,
+        reason: `Need ${item.cost - state.coins} more 🪙!`,
+        item,
+        state,
+      };
+    }
+
+    let nextState: PetState = {
+      ...state,
+      coins: state.coins - item.cost,
+    };
+
+    if (itemId === 'hp_potion') {
+      nextState = { ...nextState, hpPotions: state.hpPotions + 1 };
+    } else if (itemId === 'full_elixir') {
+      nextState = { ...nextState, fullElixirs: state.fullElixirs + 1 };
+    } else if (itemId === 'xp_cookie') {
+      nextState = { ...nextState, xp: state.xp + 75 };
+    } else if (itemId === 'mega_feast') {
+      nextState = {
+        ...nextState,
+        xp: state.xp + 200,
+        hp: clampHp(state.hp + 25),
+      };
+    }
+
+    await savePetState(nextState);
+    await updateActionBadge(nextState.lastKnownTabCount, nextState.hp);
+    return { purchased: true, item, state: nextState };
+  });
+}
+
+/**
+ * Consumes one reserved HP Potion (+35 HP) or Full Elixir (100 HP) to heal instantly.
+ */
+export async function useHpPowerUp(kind: 'potion' | 'elixir'): Promise<PowerUpUseResult> {
+  return enqueueMutation(async () => {
+    const state = await loadPetState();
+    if (state.hp >= 100) {
+      return { used: false, hpGained: 0, reason: 'HP is already full!', state };
+    }
+
+    if (kind === 'potion') {
+      if (state.hpPotions <= 0) {
+        return {
+          used: false,
+          hpGained: 0,
+          reason: 'No HP Potions left — buy more in 🛒 Shop!',
+          state,
+        };
+      }
+      const nextHp = clampHp(state.hp + HP_POTION_HEAL);
+      const hpGained = nextHp - state.hp;
+      const nextState: PetState = {
+        ...state,
+        hp: nextHp,
+        hpPotions: state.hpPotions - 1,
+      };
+      await savePetState(nextState);
+      await updateActionBadge(nextState.lastKnownTabCount, nextState.hp);
+      return { used: true, hpGained, state: nextState };
+    }
+
+    if (state.fullElixirs <= 0) {
+      return {
+        used: false,
+        hpGained: 0,
+        reason: 'No Full Elixirs left — buy one in 🛒 Shop!',
+        state,
+      };
+    }
+    const hpGained = 100 - state.hp;
+    const nextState: PetState = {
+      ...state,
+      hp: 100,
+      fullElixirs: state.fullElixirs - 1,
+    };
+    await savePetState(nextState);
+    await updateActionBadge(nextState.lastKnownTabCount, nextState.hp);
+    return { used: true, hpGained, state: nextState };
   });
 }
 

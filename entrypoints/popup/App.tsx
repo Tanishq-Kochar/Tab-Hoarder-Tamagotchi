@@ -3,13 +3,18 @@ import { PetSprite, type FeedBurstEvent } from '../../components/PetSprite';
 import { CustomPetDesigner } from '../../components/CustomPetDesigner';
 import {
   CUSTOM_DESIGNER_MIN_LEVEL,
+  DAILY_REWARD_TIERS,
+  HP_POTION_HEAL,
   MOOD_COLORS,
   MOOD_LABELS,
   PET_ACCESSORIES,
   PET_AVATARS,
   PET_PALETTES,
   PET_THEMES,
+  SHOP_ITEMS,
   STORAGE_KEY,
+  buyShopItem,
+  claimDailyReward,
   closeSingleStaleTab,
   computeEvolutionProgress,
   computeEvolutionStage,
@@ -18,6 +23,7 @@ import {
   createDefaultPetState,
   formatLocalDateKey,
   formatTabAge,
+  getDailyRewardStatus,
   getOldestUntouchedTab,
   getStaleTabs,
   loadPetState,
@@ -27,6 +33,7 @@ import {
   setSoundEnabled,
   syncTabsAndBadge,
   updatePetCustomization,
+  useHpPowerUp,
   type CryoVaultEntry,
   type GroupByDomainResult,
   type PetAccessoryId,
@@ -35,6 +42,7 @@ import {
   type PetState,
   type PetThemeId,
   type ReviveResult,
+  type ShopItemId,
   type StaleTabInfo,
   type ZapResult,
 } from '../../utils/petEngine';
@@ -143,9 +151,9 @@ export default function App() {
   const [isZapping, setIsZapping] = useState(false);
   const [isTidying, setIsTidying] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
-  const [activePanel, setActivePanel] = useState<'hud' | 'guide' | 'customize' | 'designer'>(
-    'hud',
-  );
+  const [activePanel, setActivePanel] = useState<
+    'hud' | 'guide' | 'customize' | 'designer' | 'shop'
+  >('hud');
   const [nameDraft, setNameDraft] = useState('Tabby');
   const [feedBurst, setFeedBurst] = useState<FeedBurstEvent | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -485,6 +493,64 @@ export default function App() {
     }
   };
 
+  const handleClaimDaily = async () => {
+    try {
+      const result = await claimDailyReward();
+      setPetState(result.state);
+      if (result.claimed && result.tier) {
+        triggerFeedBurst(0, result.tier.xp || result.tier.coins);
+        playEvolutionFanfare(result.state.soundEnabled);
+        showToast(`Day ${result.tier.day} Prize Claimed: ${result.tier.label}! 🎁`);
+      } else {
+        showToast('Today’s Daily Prize is already claimed — come back tomorrow!');
+      }
+    } catch {
+      showToast('Could not claim Daily Prize right now.');
+    }
+  };
+
+  const handleBuyItem = async (itemId: ShopItemId) => {
+    try {
+      const prevLevel = computeLevelInfo(petState.xp).level;
+      const result = await buyShopItem(itemId);
+      setPetState(result.state);
+      if (!result.purchased) {
+        showToast(result.reason ?? 'Could not buy item.');
+        return;
+      }
+      const nextLevel = computeLevelInfo(result.state.xp).level;
+      if (nextLevel > prevLevel) {
+        playEvolutionFanfare(result.state.soundEnabled);
+        showToast(`Bought ${result.item?.name}! Leveled up to Lv.${nextLevel}! 🎉`);
+      } else {
+        playFeedChime(result.state.soundEnabled);
+        showToast(`Bought ${result.item?.emoji} ${result.item?.name}!`);
+      }
+    } catch {
+      showToast('Shop purchase failed.');
+    }
+  };
+
+  const handleUsePowerUp = async (kind: 'potion' | 'elixir') => {
+    try {
+      const result = await useHpPowerUp(kind);
+      setPetState(result.state);
+      if (!result.used) {
+        showToast(result.reason ?? 'Could not use power-up.');
+        return;
+      }
+      triggerFeedBurst(result.hpGained, 0);
+      playFeedChime(result.state.soundEnabled);
+      showToast(
+        kind === 'elixir'
+          ? `Used 💖 Full Elixir! Restored +${result.hpGained} HP!`
+          : `Used 🧪 HP Potion! Restored +${result.hpGained} HP!`,
+      );
+    } catch {
+      showToast('Could not use power-up right now.');
+    }
+  };
+
   const handlePetHeadpat = () => {
     const reactions = [
       `${petState.name} purrs happily! ♥`,
@@ -509,6 +575,7 @@ export default function App() {
   const moodColor = MOOD_COLORS[mood];
   const evolution = computeEvolutionProgress(petState.xp);
   const levelInfo = computeLevelInfo(petState.xp);
+  const dailyStatus = getDailyRewardStatus(petState);
   const topGraveyard = staleTabs.slice(0, 5);
   const activeTheme =
     PET_THEMES.find((t) => t.id === petState.customization.theme) ?? PET_THEMES[0]!;
@@ -540,14 +607,33 @@ export default function App() {
           </div>
         </div>
         <div className="hud-stats-row">
-          <span className="stat-chip stat-chip-xp">★ {petState.xp} XP</span>
-          <div className="hud-stats-right">
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <span className="stat-chip stat-chip-xp">★ {petState.xp}</span>
+            <span className="stat-chip stat-chip-coins" title="Tab Coins — spend in 🛒 Shop">
+              🪙 {petState.coins}
+            </span>
             <span
               className="stat-chip stat-chip-streak"
               title="Consecutive days keeping open tabs at 15 or fewer"
             >
-              🔥 {petState.streakDays}d STREAK
+              🔥{petState.streakDays}d
             </span>
+          </div>
+          <div className="hud-stats-right">
+            <button
+              type="button"
+              className={`guide-toggle-btn ${activePanel === 'shop' ? 'guide-active' : ''} ${dailyStatus.canClaim ? 'shop-notify-btn' : ''}`}
+              onClick={() => setActivePanel((prev) => (prev === 'shop' ? 'hud' : 'shop'))}
+              aria-label={activePanel === 'shop' ? 'Close Shop & Daily Prizes' : 'Open Shop & Daily Prizes'}
+              aria-pressed={activePanel === 'shop'}
+              title={
+                dailyStatus.canClaim
+                  ? 'Daily Prize Ready! + Shop & Power-Ups'
+                  : 'Shop, Daily Prizes & Power-Ups'
+              }
+            >
+              {dailyStatus.canClaim ? '🎁' : '🛒'}
+            </button>
             <button
               type="button"
               className={`guide-toggle-btn ${activePanel === 'customize' ? 'guide-active' : ''}`}
@@ -602,7 +688,114 @@ export default function App() {
         </div>
       </header>
 
-      {activePanel === 'designer' ? (
+      {activePanel === 'shop' ? (
+        <section className="shop-panel" aria-label="Shop and Daily Login Prizes">
+          {/* 7-Day Escalating Daily Login Prize */}
+          <div className="shop-block daily-block">
+            <div className="shop-block-header">
+              <span className="custom-label">🎁 Daily Login Prize (7-Day Streak)</span>
+              <span className="daily-day-tag">Day {dailyStatus.nextDay}/7</span>
+            </div>
+            <div className="daily-grid">
+              {DAILY_REWARD_TIERS.map((tier) => {
+                const isNext = dailyStatus.canClaim && tier.day === dailyStatus.nextDay;
+                const isDone =
+                  (!dailyStatus.canClaim && tier.day <= dailyStatus.nextDay) ||
+                  (dailyStatus.canClaim && tier.day < dailyStatus.nextDay);
+                return (
+                  <div
+                    key={tier.day}
+                    className={`daily-cell ${isNext ? 'daily-cell-active' : ''} ${isDone ? 'daily-cell-done' : ''}`}
+                    title={`Day ${tier.day}: ${tier.label}`}
+                  >
+                    <span className="daily-cell-day">D{tier.day}</span>
+                    <span className="daily-cell-reward">{tier.coins}🪙</span>
+                    {(tier.potions > 0 || tier.elixirs > 0 || tier.xp > 0) && (
+                      <span className="daily-cell-bonus">
+                        {tier.elixirs > 0 ? '+💖' : tier.potions > 0 ? '+🧪' : `+${tier.xp}XP`}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              className="daily-claim-btn"
+              disabled={!dailyStatus.canClaim}
+              onClick={() => void handleClaimDaily()}
+            >
+              {dailyStatus.canClaim
+                ? `🎁 Claim Day ${dailyStatus.nextDay} Prize (${dailyStatus.nextTier.label})`
+                : '✓ Today’s Prize Claimed — Return Tomorrow!'}
+            </button>
+          </div>
+
+          {/* Reserve Power-Up Inventory */}
+          <div className="shop-block">
+            <div className="shop-block-header">
+              <span className="custom-label">🎒 HP Reserve Inventory</span>
+              <span className="stat-chip stat-chip-coins">🪙 {petState.coins}</span>
+            </div>
+            <div className="reserve-row">
+              <button
+                type="button"
+                className="reserve-use-btn"
+                disabled={petState.hpPotions <= 0 || petState.hp >= 100}
+                onClick={() => void handleUsePowerUp('potion')}
+                title={`Heal +${HP_POTION_HEAL} HP instantly`}
+              >
+                🧪 Use Potion ({petState.hpPotions})
+              </button>
+              <button
+                type="button"
+                className="reserve-use-btn reserve-elixir-btn"
+                disabled={petState.fullElixirs <= 0 || petState.hp >= 100}
+                onClick={() => void handleUsePowerUp('elixir')}
+                title="Restore HP to 100/100 instantly"
+              >
+                💖 Use Elixir ({petState.fullElixirs})
+              </button>
+            </div>
+          </div>
+
+          {/* Coin Shop */}
+          <div className="shop-block">
+            <div className="custom-label">🛒 Tab Coin Shop</div>
+            <div className="shop-list">
+              {SHOP_ITEMS.map((item) => {
+                const canAfford = petState.coins >= item.cost;
+                return (
+                  <div key={item.id} className="shop-item">
+                    <div className="shop-item-info">
+                      <div className="shop-item-title">
+                        {item.emoji} {item.name}
+                      </div>
+                      <div className="shop-item-desc">{item.description}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="shop-buy-btn"
+                      disabled={!canAfford}
+                      onClick={() => void handleBuyItem(item.id)}
+                    >
+                      {item.cost} 🪙
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="guide-back-btn"
+            onClick={() => setActivePanel('hud')}
+          >
+            ← Back to {petState.name}
+          </button>
+        </section>
+      ) : activePanel === 'designer' ? (
         <CustomPetDesigner
           initialCells={petState.customSprite}
           stage={evolution.stage}
@@ -870,6 +1063,16 @@ export default function App() {
         </section>
       ) : (
         <>
+          {dailyStatus.canClaim && (
+            <button
+              type="button"
+              className="daily-banner-btn"
+              onClick={() => void handleClaimDaily()}
+            >
+              🎁 Claim Day {dailyStatus.nextDay} Daily Prize: {dailyStatus.nextTier.label} →
+            </button>
+          )}
+
           {petState.hp === 0 && (
             <div className="rescue-banner" role="alert">
               <div className="rescue-banner-text">
@@ -940,6 +1143,30 @@ export default function App() {
           percent={evolution.progressPercent}
           fillColor="#38bdf8"
         />
+        {(petState.hpPotions > 0 || petState.fullElixirs > 0) && (
+          <div className="reserve-row" style={{ marginTop: '2px' }}>
+            <button
+              type="button"
+              className="reserve-use-btn"
+              disabled={petState.hpPotions <= 0 || petState.hp >= 100}
+              onClick={() => void handleUsePowerUp('potion')}
+              title={`Instant +${HP_POTION_HEAL} HP from your reserve`}
+            >
+              🧪 Heal +{HP_POTION_HEAL} ({petState.hpPotions})
+            </button>
+            {petState.fullElixirs > 0 && (
+              <button
+                type="button"
+                className="reserve-use-btn reserve-elixir-btn"
+                disabled={petState.hp >= 100}
+                onClick={() => void handleUsePowerUp('elixir')}
+                title="Instant 100% Full HP from your reserve"
+              >
+                💖 Full Heal ({petState.fullElixirs})
+              </button>
+            )}
+          </div>
+        )}
       </section>
 
       {toast && (

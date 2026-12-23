@@ -78,8 +78,15 @@ export const SITUATION_PLAYBOOK: GuideItem[] = [
   {
     badge: '0 HP / SOS',
     tone: 'red',
-    title: 'Tabby never dies permanently — revive HP!',
-    detail: `Hit Zap Dupes, Purge 48h+, or Tidy by Domain for instant HP. Then close tabs to ≤10 so Tabby auto-heals +4 HP every ${TICK_PERIOD_MINUTES}m.`,
+    title: 'Use a 🧪 HP Potion or Tidy Tabs!',
+    detail: `Tabby never dies permanently! Use a reserved 🧪 HP Potion (+35 HP) or 💖 Full Elixir for instant heal, or Zap/Purge/Tidy and keep ≤10 tabs (+4 HP & +5 🪙 / ${TICK_PERIOD_MINUTES}m).`,
+  },
+  {
+    badge: '🪙 SHOP & 🎁',
+    tone: 'amber',
+    title: 'Earn Coins, Claim Daily Prizes & Buy Power-Ups',
+    detail:
+      'Claim escalating 7-day Daily Login Prizes (Day 7 jackpot!) and earn 🪙 from tab hygiene. Spend 🪙 in 🛒 Shop on reserve HP Potions (3 free to start!), Full Elixirs & XP Treats.',
   },
   {
     badge: 'AFRAID TO CLOSE?',

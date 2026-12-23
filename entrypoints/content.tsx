@@ -4,6 +4,8 @@ import { PetSprite, type FeedBurstEvent } from '../components/PetSprite';
 import { CustomPetDesigner } from '../components/CustomPetDesigner';
 import {
   CUSTOM_DESIGNER_MIN_LEVEL,
+  DAILY_REWARD_TIERS,
+  HP_POTION_HEAL,
   MOOD_COLORS,
   MOOD_LABELS,
   OVERLAY_HP_THRESHOLD,
@@ -11,14 +13,19 @@ import {
   PET_AVATARS,
   PET_PALETTES,
   PET_THEMES,
+  SHOP_ITEMS,
   STORAGE_KEY,
+  buyShopItem,
+  claimDailyReward,
   computeEvolutionProgress,
   computeEvolutionStage,
   computeLevelInfo,
   computeMood,
+  getDailyRewardStatus,
   loadPetState,
   saveCustomSprite,
   updatePetCustomization,
+  useHpPowerUp,
   type CryoVaultEntry,
   type GroupByDomainResult,
   type PetAccessoryId,
@@ -28,6 +35,7 @@ import {
   type PetThemeId,
   type PurgeResult,
   type ReviveResult,
+  type ShopItemId,
   type ZapResult,
 } from '../utils/petEngine';
 
@@ -275,7 +283,9 @@ const CornerOverlay: React.FC = () => {
   const [petState, setPetState] = useState<PetState | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('bubble');
-  const [subView, setSubView] = useState<'main' | 'guide' | 'customize' | 'designer'>('main');
+  const [subView, setSubView] = useState<'main' | 'guide' | 'customize' | 'designer' | 'shop'>(
+    'main',
+  );
   const [nameDraft, setNameDraft] = useState('Tabby');
   const [prefs, setPrefs] = useState<WidgetPrefs>(DEFAULT_PREFS);
   const [isDragging, setIsDragging] = useState(false);
@@ -768,6 +778,58 @@ const CornerOverlay: React.FC = () => {
     showNotice(`${petState?.name ?? 'Tabby'} loves the headpats! ♥`, 'happy');
   };
 
+  const handleWidgetClaimDaily = async () => {
+    try {
+      const res = await claimDailyReward();
+      setPetState(res.state);
+      if (res.claimed && res.tier) {
+        triggerReaction();
+        triggerBurst(`+${res.tier.coins}🪙`);
+        showNotice(`Day ${res.tier.day} Prize: ${res.tier.label}! 🎁`, 'happy');
+      } else {
+        showNotice('Already claimed today — come back tomorrow!', 'info');
+      }
+    } catch {
+      showNotice('Could not claim Daily Prize.', 'warn');
+    }
+  };
+
+  const handleWidgetBuy = async (itemId: ShopItemId) => {
+    try {
+      const res = await buyShopItem(itemId);
+      setPetState(res.state);
+      if (!res.purchased) {
+        showNotice(res.reason ?? 'Not enough coins!', 'warn');
+        return;
+      }
+      triggerReaction();
+      showNotice(`Bought ${res.item?.emoji} ${res.item?.name}!`, 'happy');
+    } catch {
+      showNotice('Purchase failed.', 'warn');
+    }
+  };
+
+  const handleWidgetUsePowerUp = async (kind: 'potion' | 'elixir') => {
+    try {
+      const res = await useHpPowerUp(kind);
+      setPetState(res.state);
+      if (!res.used) {
+        showNotice(res.reason ?? 'Cannot use right now.', 'info');
+        return;
+      }
+      triggerReaction();
+      triggerBurst(`+${res.hpGained} HP`);
+      showNotice(
+        kind === 'elixir'
+          ? `Full Elixir! Restored +${res.hpGained} HP! 💖`
+          : `HP Potion! Restored +${res.hpGained} HP! 🧪`,
+        'happy',
+      );
+    } catch {
+      showNotice('Could not use power-up.', 'warn');
+    }
+  };
+
   if (!petState || !petState.cornerOverlayEnabled || dismissed) {
     return null;
   }
@@ -776,6 +838,7 @@ const CornerOverlay: React.FC = () => {
   const mood = computeMood(petState.hp, tabCount);
   const evolution = computeEvolutionProgress(petState.xp);
   const levelInfo = computeLevelInfo(petState.xp);
+  const dailyStatus = getDailyRewardStatus(petState);
   const stage = evolution.stage;
   const accentColor = MOOD_COLORS[mood];
   const activeTheme =
@@ -1049,6 +1112,27 @@ const CornerOverlay: React.FC = () => {
               <button
                 type="button"
                 className="tht-icon-btn"
+                onClick={() => setSubView((prev) => (prev === 'shop' ? 'main' : 'shop'))}
+                title={
+                  dailyStatus.canClaim
+                    ? 'Daily Prize Ready! + Shop & HP Potions'
+                    : 'Shop, Daily Prizes & HP Potions'
+                }
+                aria-label="Open Shop and Daily Prizes"
+                style={{
+                  borderColor:
+                    subView === 'shop' || dailyStatus.canClaim ? '#facc15' : '#334155',
+                  background:
+                    subView === 'shop' || dailyStatus.canClaim
+                      ? 'rgba(250, 204, 21, 0.2)'
+                      : '#131c2e',
+                }}
+              >
+                {dailyStatus.canClaim ? '🎁' : '🛒'}
+              </button>
+              <button
+                type="button"
+                className="tht-icon-btn"
                 onClick={() =>
                   setSubView((prev) => (prev === 'customize' ? 'main' : 'customize'))
                 }
@@ -1131,8 +1215,203 @@ const CornerOverlay: React.FC = () => {
             </div>
           </div>
 
-          {/* Designer / Customize / Care Guide / Normal panel body */}
-          {subView === 'designer' ? (
+          {/* Shop / Designer / Customize / Care Guide / Normal panel body */}
+          {subView === 'shop' ? (
+            <div
+              className="tht-vault-scroll"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+                maxHeight: '340px',
+                overflowY: 'auto',
+                paddingRight: '2px',
+              }}
+            >
+              <div
+                style={{
+                  padding: '7px 8px',
+                  borderRadius: '6px',
+                  border: '1px solid #facc15',
+                  background: 'rgba(250, 204, 21, 0.1)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '5px',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: '10px',
+                    fontWeight: 900,
+                    color: '#fef08a',
+                  }}
+                >
+                  <span>🎁 DAILY PRIZE (Day {dailyStatus.nextDay}/7)</span>
+                  <span>🪙 {petState.coins}</span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '2px' }}>
+                  {DAILY_REWARD_TIERS.map((tier) => {
+                    const active = dailyStatus.canClaim && tier.day === dailyStatus.nextDay;
+                    return (
+                      <div
+                        key={tier.day}
+                        title={`Day ${tier.day}: ${tier.label}`}
+                        style={{
+                          padding: '3px 1px',
+                          borderRadius: '3px',
+                          textAlign: 'center',
+                          fontSize: '8px',
+                          fontWeight: 800,
+                          background: active ? 'rgba(250, 204, 21, 0.25)' : '#0f172a',
+                          border: `1px solid ${active ? '#facc15' : '#1e293b'}`,
+                          color: active ? '#fef08a' : '#94a3b8',
+                        }}
+                      >
+                        <div>D{tier.day}</div>
+                        <div style={{ color: '#facc15' }}>{tier.coins}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  disabled={!dailyStatus.canClaim}
+                  className="tht-mini-btn"
+                  onClick={() => void handleWidgetClaimDaily()}
+                  style={{
+                    width: '100%',
+                    padding: '5px 6px',
+                    borderRadius: '5px',
+                    border: '1px solid #fde047',
+                    background: dailyStatus.canClaim ? '#eab308' : '#1e293b',
+                    color: dailyStatus.canClaim ? '#422006' : '#64748b',
+                    fontFamily: 'inherit',
+                    fontSize: '9.5px',
+                    fontWeight: 900,
+                    cursor: dailyStatus.canClaim ? 'pointer' : 'default',
+                  }}
+                >
+                  {dailyStatus.canClaim
+                    ? `🎁 Claim ${dailyStatus.nextTier.label}`
+                    : '✓ Claimed Today!'}
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', gap: '5px' }}>
+                <button
+                  type="button"
+                  className="tht-mini-btn"
+                  disabled={petState.hpPotions <= 0 || petState.hp >= 100}
+                  onClick={() => void handleWidgetUsePowerUp('potion')}
+                  style={{
+                    flex: 1,
+                    padding: '5px 6px',
+                    borderRadius: '5px',
+                    border: '1px solid #22c55e',
+                    background: 'rgba(34, 197, 94, 0.16)',
+                    color: '#86efac',
+                    fontFamily: 'inherit',
+                    fontSize: '9.5px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  🧪 Potion ({petState.hpPotions})
+                </button>
+                <button
+                  type="button"
+                  className="tht-mini-btn"
+                  disabled={petState.fullElixirs <= 0 || petState.hp >= 100}
+                  onClick={() => void handleWidgetUsePowerUp('elixir')}
+                  style={{
+                    flex: 1,
+                    padding: '5px 6px',
+                    borderRadius: '5px',
+                    border: '1px solid #f472b6',
+                    background: 'rgba(244, 114, 182, 0.16)',
+                    color: '#fbcfe8',
+                    fontFamily: 'inherit',
+                    fontSize: '9.5px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  💖 Elixir ({petState.fullElixirs})
+                </button>
+              </div>
+
+              <div style={{ fontSize: '10px', fontWeight: 900, color: '#38bdf8' }}>
+                🛒 COIN SHOP
+              </div>
+              {SHOP_ITEMS.map((item) => {
+                const canAfford = petState.coins >= item.cost;
+                return (
+                  <div
+                    key={item.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '6px',
+                      padding: '5px 7px',
+                      borderRadius: '6px',
+                      background: '#0f172a',
+                      border: '1px solid #1e293b',
+                    }}
+                  >
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontSize: '10px', fontWeight: 800, color: '#f1f5f9' }}>
+                        {item.emoji} {item.name}
+                      </div>
+                      <div style={{ fontSize: '8.5px', color: '#94a3b8' }}>{item.description}</div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canAfford}
+                      className="tht-mini-btn"
+                      onClick={() => void handleWidgetBuy(item.id)}
+                      style={{
+                        flexShrink: 0,
+                        padding: '4px 7px',
+                        borderRadius: '4px',
+                        border: '1px solid #facc15',
+                        background: 'rgba(250, 204, 21, 0.16)',
+                        color: '#fef08a',
+                        fontFamily: 'inherit',
+                        fontSize: '9.5px',
+                        fontWeight: 900,
+                        cursor: canAfford ? 'pointer' : 'not-allowed',
+                      }}
+                    >
+                      {item.cost}🪙
+                    </button>
+                  </div>
+                );
+              })}
+
+              <button
+                type="button"
+                className="tht-mini-btn"
+                onClick={() => setSubView('main')}
+                style={{
+                  width: '100%',
+                  padding: '6px 8px',
+                  borderRadius: '6px',
+                  border: '1px solid #38bdf8',
+                  background: 'rgba(56, 189, 248, 0.16)',
+                  color: '#bae6fd',
+                  fontFamily: 'inherit',
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                ← Back to {petState.name}
+              </button>
+            </div>
+          ) : subView === 'designer' ? (
             <CustomPetDesigner
               initialCells={petState.customSprite}
               stage={stage}
@@ -1528,6 +1807,30 @@ const CornerOverlay: React.FC = () => {
             </div>
           ) : (
             <>
+              {/* Daily Prize Banner inside PiP panel */}
+              {dailyStatus.canClaim && (
+                <button
+                  type="button"
+                  className="tht-mini-btn"
+                  onClick={() => void handleWidgetClaimDaily()}
+                  style={{
+                    width: '100%',
+                    padding: '6px 8px',
+                    borderRadius: '6px',
+                    border: '1.5px solid #fde047',
+                    background:
+                      'linear-gradient(90deg, rgba(250, 204, 21, 0.22), rgba(168, 85, 247, 0.22))',
+                    color: '#fef08a',
+                    fontFamily: 'inherit',
+                    fontSize: '10px',
+                    fontWeight: 900,
+                    cursor: 'pointer',
+                  }}
+                >
+                  🎁 Claim Day {dailyStatus.nextDay} Prize: {dailyStatus.nextTier.label}
+                </button>
+              )}
+
               {/* 0-HP Rescue Hint */}
               {petState.hp === 0 && (
                 <div
@@ -1584,8 +1887,7 @@ const CornerOverlay: React.FC = () => {
               >
             <span style={{ color: accentColor, fontWeight: 800 }}>● {MOOD_LABELS[mood]}</span>
             <span>
-              {tabCount} {tabCount === 1 ? 'TAB' : 'TABS'} · ★ {petState.xp} XP · 🔥{' '}
-              {petState.streakDays}d
+              {tabCount}T · ★{petState.xp} · 🪙{petState.coins} · 🔥{petState.streakDays}d
             </span>
           </div>
 
@@ -1643,6 +1945,52 @@ const CornerOverlay: React.FC = () => {
 
           {/* Quick Actions */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {petState.hp < 100 && (petState.hpPotions > 0 || petState.fullElixirs > 0) && (
+              <div style={{ display: 'flex', gap: '5px' }}>
+                {petState.hpPotions > 0 && (
+                  <button
+                    type="button"
+                    className="tht-mini-btn"
+                    onClick={() => void handleWidgetUsePowerUp('potion')}
+                    style={{
+                      flex: 1,
+                      padding: '6px 8px',
+                      borderRadius: '6px',
+                      border: '1px solid #22c55e',
+                      background: 'rgba(34, 197, 94, 0.2)',
+                      color: '#86efac',
+                      fontFamily: 'inherit',
+                      fontSize: '10px',
+                      fontWeight: 900,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    🧪 Heal +{HP_POTION_HEAL} ({petState.hpPotions})
+                  </button>
+                )}
+                {petState.fullElixirs > 0 && (
+                  <button
+                    type="button"
+                    className="tht-mini-btn"
+                    onClick={() => void handleWidgetUsePowerUp('elixir')}
+                    style={{
+                      flex: 1,
+                      padding: '6px 8px',
+                      borderRadius: '6px',
+                      border: '1px solid #f472b6',
+                      background: 'rgba(244, 114, 182, 0.2)',
+                      color: '#fbcfe8',
+                      fontFamily: 'inherit',
+                      fontSize: '10px',
+                      fontWeight: 900,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    💖 Full Heal ({petState.fullElixirs})
+                  </button>
+                )}
+              </div>
+            )}
             {petState.duplicateCount > 0 && (
               <button
                 type="button"
