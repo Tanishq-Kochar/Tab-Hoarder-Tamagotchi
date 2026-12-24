@@ -143,16 +143,16 @@ const WIDGET_STYLES = `
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 22px;
-    height: 22px;
-    padding: 0 5px;
-    border-radius: 5px;
+    min-width: 26px;
+    height: 26px;
+    padding: 0 6px;
+    border-radius: 6px;
     border: 1px solid #334155;
     background: #131c2e;
-    color: #cbd5e1;
+    color: #e2e8f0;
     font-family: inherit;
-    font-size: 11px;
-    font-weight: 800;
+    font-size: 13px;
+    font-weight: 700;
     line-height: 1;
     cursor: pointer;
     transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
@@ -254,8 +254,8 @@ const SegmentedMiniBar: React.FC<{
         style={{
           display: 'flex',
           justifyContent: 'space-between',
-          fontSize: '10px',
-          color: '#94a3b8',
+          fontSize: '12px',
+          color: '#cbd5e1',
           fontWeight: 700,
         }}
       >
@@ -430,10 +430,10 @@ const CornerOverlay: React.FC = () => {
       const onMove = (moveEvent: MouseEvent) => {
         const dx = (moveEvent.clientX - startX) * horizontalDir;
         const dy = (moveEvent.clientY - startY) * verticalDir;
-        const maxW = Math.min(560, Math.max(300, window.innerWidth - 40));
-        const maxH = Math.min(720, Math.max(260, window.innerHeight - 120));
-        latestWidth = Math.round(clamp(startWidth + dx, 260, maxW));
-        latestHeight = Math.round(clamp(startHeight + dy, 200, maxH));
+        const maxW = Math.min(720, Math.max(280, window.innerWidth - 36));
+        const maxH = Math.min(820, Math.max(240, window.innerHeight - 110));
+        latestWidth = Math.round(clamp(startWidth + dx, 270, maxW));
+        latestHeight = Math.round(clamp(startHeight + dy, 220, maxH));
         setPrefs((current) => ({
           ...current,
           panelWidth: latestWidth,
@@ -544,11 +544,11 @@ const CornerOverlay: React.FC = () => {
           petSize,
           panelWidth:
             typeof raw.panelWidth === 'number' && Number.isFinite(raw.panelWidth)
-              ? clamp(raw.panelWidth, 260, 560)
+              ? clamp(raw.panelWidth, 270, 720)
               : DEFAULT_PREFS.panelWidth,
           panelHeight:
             typeof raw.panelHeight === 'number' && Number.isFinite(raw.panelHeight)
-              ? clamp(raw.panelHeight, 0, 720)
+              ? clamp(raw.panelHeight, 0, 820)
               : DEFAULT_PREFS.panelHeight,
           ...clampedPos,
         });
@@ -852,7 +852,12 @@ const CornerOverlay: React.FC = () => {
 
   const isPanelOpen = viewMode === 'compact' || viewMode === 'full';
   const isFull = viewMode === 'full';
-  const effectivePanelWidth = isFull ? Math.max(380, prefs.panelWidth) : prefs.panelWidth;
+  const effectivePanelWidth = clamp(
+    prefs.panelWidth,
+    270,
+    Math.min(720, Math.max(280, window.innerWidth - 36)),
+  );
+  const fullStageSpriteSize = Math.round(clamp(effectivePanelWidth * 0.28, 92, 160));
   const spriteInsideFab = Math.round(prefs.petSize * 0.72);
   const xpLabelText =
     evolution.nextStageXp !== null
@@ -873,7 +878,7 @@ const CornerOverlay: React.FC = () => {
           right: `${prefs.posRight}px`,
           bottom: `${prefs.posBottom}px`,
           zIndex: 2147483647,
-          fontFamily: '"Courier New", Courier, monospace',
+          fontFamily: '"Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif',
           pointerEvents: 'none',
         }}
       >
@@ -899,7 +904,7 @@ const CornerOverlay: React.FC = () => {
             border: `2px solid ${accentColor}`,
             color: '#f1f5f9',
             fontFamily: 'inherit',
-            fontSize: '11px',
+            fontSize: '12.5px',
             fontWeight: 800,
             cursor: isDragging ? 'grabbing' : 'grab',
             userSelect: 'none',
@@ -935,7 +940,7 @@ const CornerOverlay: React.FC = () => {
         flexDirection: isInTopHalf ? 'column-reverse' : 'column',
         alignItems: isInLeftHalf ? 'flex-start' : 'flex-end',
         gap: '10px',
-        fontFamily: '"Courier New", Courier, monospace',
+        fontFamily: '"Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif',
         pointerEvents: 'none',
       }}
     >
@@ -956,8 +961,8 @@ const CornerOverlay: React.FC = () => {
             borderRadius: '10px',
             padding: '8px 26px 8px 11px',
             color: '#f1f5f9',
-            fontSize: '12px',
-            lineHeight: 1.38,
+            fontSize: '13px',
+            lineHeight: 1.45,
             boxShadow: '0 8px 24px rgba(0, 0, 0, 0.52)',
           }}
         >
@@ -1021,7 +1026,7 @@ const CornerOverlay: React.FC = () => {
             width: `${effectivePanelWidth}px`,
             height: prefs.panelHeight > 0 ? `${prefs.panelHeight}px` : 'auto',
             maxWidth: 'calc(100vw - 36px)',
-            maxHeight: 'calc(100vh - 130px)',
+            maxHeight: 'calc(100vh - 115px)',
             background: '#0b0f1a',
             border: `2px solid ${accentColor}`,
             borderRadius: '12px',
@@ -1031,7 +1036,7 @@ const CornerOverlay: React.FC = () => {
             display: 'flex',
             flexDirection: 'column',
             gap: '10px',
-            overflowY: 'auto',
+            overflow: 'hidden',
             boxSizing: 'border-box',
           }}
         >
@@ -1053,15 +1058,17 @@ const CornerOverlay: React.FC = () => {
             {isInLeftHalf ? (isInTopHalf ? '↘' : '↗') : isInTopHalf ? '↙' : '↖'}
           </div>
 
-          {/* Draggable header bar with size, expand, minimize, hide controls */}
+          {/* Draggable header bar (pinned at top, wraps cleanly when narrow) */}
           <div
             className="tht-drag-header"
             onMouseDown={(e) => startWidgetDrag(e, { ignoreButtons: true })}
             title="Drag header to move anywhere on screen"
             style={{
+              flexShrink: 0,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
+              flexWrap: 'wrap',
               gap: '6px',
               paddingLeft: isInLeftHalf || isInTopHalf ? '0px' : '14px',
               paddingRight: isInLeftHalf && !isInTopHalf ? '14px' : '0px',
@@ -1074,14 +1081,14 @@ const CornerOverlay: React.FC = () => {
               >
                 ⋮⋮
               </span>
-              <span style={{ fontSize: '13px', fontWeight: 900, color: '#f8fafc' }}>
+              <span style={{ fontSize: '15px', fontWeight: 800, color: '#f8fafc' }}>
                 {petState.name}
               </span>
               <span
                 style={{
-                  fontSize: '9px',
-                  fontWeight: 900,
-                  padding: '2px 5px',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  padding: '2px 6px',
                   borderRadius: '4px',
                   background: 'rgba(250, 204, 21, 0.16)',
                   border: '1px solid #facc15',
@@ -1093,13 +1100,13 @@ const CornerOverlay: React.FC = () => {
               </span>
               <span
                 style={{
-                  fontSize: '9px',
+                  fontSize: '11px',
                   fontWeight: 700,
-                  padding: '2px 6px',
+                  padding: '2px 7px',
                   borderRadius: '4px',
                   background: '#1e1b4b',
                   border: '1px solid #6366f1',
-                  color: '#c7d2fe',
+                  color: '#e0e7ff',
                   textTransform: 'uppercase',
                   whiteSpace: 'nowrap',
                 }}
@@ -1181,8 +1188,15 @@ const CornerOverlay: React.FC = () => {
                 type="button"
                 className="tht-icon-btn"
                 onClick={() => {
-                  setPrefs((p) => ({ ...p, panelHeight: 0 }));
-                  setViewMode(isFull ? 'compact' : 'full');
+                  const nextFull = !isFull;
+                  persistPrefs({
+                    ...prefsRef.current,
+                    panelWidth: nextFull
+                      ? Math.max(390, prefsRef.current.panelWidth)
+                      : Math.min(320, prefsRef.current.panelWidth),
+                    panelHeight: 0,
+                  });
+                  setViewMode(nextFull ? 'full' : 'compact');
                 }}
                 title={isFull ? 'Switch to compact card' : 'Expand full arcade view'}
                 aria-label={isFull ? 'Switch to compact card' : 'Expand full arcade view'}
@@ -1215,17 +1229,26 @@ const CornerOverlay: React.FC = () => {
             </div>
           </div>
 
+          {/* Scrollable flex-fill panel body (adapts seamlessly to any resized height/width) */}
+          <div
+            className="tht-vault-scroll"
+            style={{
+              flex: 1,
+              minHeight: 0,
+              overflowY: 'auto',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '9px',
+              paddingRight: '2px',
+            }}
+          >
           {/* Shop / Designer / Customize / Care Guide / Normal panel body */}
           {subView === 'shop' ? (
             <div
-              className="tht-vault-scroll"
               style={{
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '8px',
-                maxHeight: '340px',
-                overflowY: 'auto',
-                paddingRight: '2px',
               }}
             >
               <div
@@ -1243,15 +1266,15 @@ const CornerOverlay: React.FC = () => {
                   style={{
                     display: 'flex',
                     justifyContent: 'space-between',
-                    fontSize: '10px',
-                    fontWeight: 900,
+                    fontSize: '12px',
+                    fontWeight: 800,
                     color: '#fef08a',
                   }}
                 >
                   <span>🎁 DAILY PRIZE (Day {dailyStatus.nextDay}/7)</span>
                   <span>🪙 {petState.coins}</span>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '2px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '3px' }}>
                   {DAILY_REWARD_TIERS.map((tier) => {
                     const active = dailyStatus.canClaim && tier.day === dailyStatus.nextDay;
                     return (
@@ -1259,14 +1282,14 @@ const CornerOverlay: React.FC = () => {
                         key={tier.day}
                         title={`Day ${tier.day}: ${tier.label}`}
                         style={{
-                          padding: '3px 1px',
-                          borderRadius: '3px',
+                          padding: '5px 2px',
+                          borderRadius: '4px',
                           textAlign: 'center',
-                          fontSize: '8px',
-                          fontWeight: 800,
+                          fontSize: '11px',
+                          fontWeight: 700,
                           background: active ? 'rgba(250, 204, 21, 0.25)' : '#0f172a',
                           border: `1px solid ${active ? '#facc15' : '#1e293b'}`,
-                          color: active ? '#fef08a' : '#94a3b8',
+                          color: active ? '#fef08a' : '#cbd5e1',
                         }}
                       >
                         <div>D{tier.day}</div>
@@ -1282,14 +1305,14 @@ const CornerOverlay: React.FC = () => {
                   onClick={() => void handleWidgetClaimDaily()}
                   style={{
                     width: '100%',
-                    padding: '5px 6px',
-                    borderRadius: '5px',
+                    padding: '7px 8px',
+                    borderRadius: '6px',
                     border: '1px solid #fde047',
                     background: dailyStatus.canClaim ? '#eab308' : '#1e293b',
-                    color: dailyStatus.canClaim ? '#422006' : '#64748b',
+                    color: dailyStatus.canClaim ? '#422006' : '#94a3b8',
                     fontFamily: 'inherit',
-                    fontSize: '9.5px',
-                    fontWeight: 900,
+                    fontSize: '12px',
+                    fontWeight: 800,
                     cursor: dailyStatus.canClaim ? 'pointer' : 'default',
                   }}
                 >
@@ -1299,7 +1322,7 @@ const CornerOverlay: React.FC = () => {
                 </button>
               </div>
 
-              <div style={{ display: 'flex', gap: '5px' }}>
+              <div style={{ display: 'flex', gap: '6px' }}>
                 <button
                   type="button"
                   className="tht-mini-btn"
@@ -1307,14 +1330,14 @@ const CornerOverlay: React.FC = () => {
                   onClick={() => void handleWidgetUsePowerUp('potion')}
                   style={{
                     flex: 1,
-                    padding: '5px 6px',
-                    borderRadius: '5px',
+                    padding: '7px 8px',
+                    borderRadius: '6px',
                     border: '1px solid #22c55e',
                     background: 'rgba(34, 197, 94, 0.16)',
-                    color: '#86efac',
+                    color: '#bbf7d0',
                     fontFamily: 'inherit',
-                    fontSize: '9.5px',
-                    fontWeight: 800,
+                    fontSize: '12px',
+                    fontWeight: 700,
                     cursor: 'pointer',
                   }}
                 >
@@ -1327,14 +1350,14 @@ const CornerOverlay: React.FC = () => {
                   onClick={() => void handleWidgetUsePowerUp('elixir')}
                   style={{
                     flex: 1,
-                    padding: '5px 6px',
-                    borderRadius: '5px',
+                    padding: '7px 8px',
+                    borderRadius: '6px',
                     border: '1px solid #f472b6',
                     background: 'rgba(244, 114, 182, 0.16)',
                     color: '#fbcfe8',
                     fontFamily: 'inherit',
-                    fontSize: '9.5px',
-                    fontWeight: 800,
+                    fontSize: '12px',
+                    fontWeight: 700,
                     cursor: 'pointer',
                   }}
                 >
@@ -1342,9 +1365,16 @@ const CornerOverlay: React.FC = () => {
                 </button>
               </div>
 
-              <div style={{ fontSize: '10px', fontWeight: 900, color: '#38bdf8' }}>
+              <div style={{ fontSize: '12px', fontWeight: 800, color: '#38bdf8' }}>
                 🛒 COIN SHOP
               </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+                  gap: '7px',
+                }}
+              >
               {SHOP_ITEMS.map((item) => {
                 const canAfford = petState.coins >= item.cost;
                 return (
@@ -1354,18 +1384,20 @@ const CornerOverlay: React.FC = () => {
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      gap: '6px',
-                      padding: '5px 7px',
-                      borderRadius: '6px',
+                      gap: '8px',
+                      padding: '8px 10px',
+                      borderRadius: '7px',
                       background: '#0f172a',
                       border: '1px solid #1e293b',
                     }}
                   >
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontSize: '10px', fontWeight: 800, color: '#f1f5f9' }}>
+                      <div style={{ fontSize: '13px', fontWeight: 700, color: '#f8fafc' }}>
                         {item.emoji} {item.name}
                       </div>
-                      <div style={{ fontSize: '8.5px', color: '#94a3b8' }}>{item.description}</div>
+                      <div style={{ fontSize: '11.5px', color: '#cbd5e1', lineHeight: 1.35 }}>
+                        {item.description}
+                      </div>
                     </div>
                     <button
                       type="button"
@@ -1374,14 +1406,14 @@ const CornerOverlay: React.FC = () => {
                       onClick={() => void handleWidgetBuy(item.id)}
                       style={{
                         flexShrink: 0,
-                        padding: '4px 7px',
-                        borderRadius: '4px',
+                        padding: '6px 10px',
+                        borderRadius: '5px',
                         border: '1px solid #facc15',
                         background: 'rgba(250, 204, 21, 0.16)',
                         color: '#fef08a',
                         fontFamily: 'inherit',
-                        fontSize: '9.5px',
-                        fontWeight: 900,
+                        fontSize: '12px',
+                        fontWeight: 800,
                         cursor: canAfford ? 'pointer' : 'not-allowed',
                       }}
                     >
@@ -1390,6 +1422,7 @@ const CornerOverlay: React.FC = () => {
                   </div>
                 );
               })}
+              </div>
 
               <button
                 type="button"
@@ -1397,14 +1430,14 @@ const CornerOverlay: React.FC = () => {
                 onClick={() => setSubView('main')}
                 style={{
                   width: '100%',
-                  padding: '6px 8px',
+                  padding: '8px 10px',
                   borderRadius: '6px',
                   border: '1px solid #38bdf8',
                   background: 'rgba(56, 189, 248, 0.16)',
-                  color: '#bae6fd',
+                  color: '#e0f2fe',
                   fontFamily: 'inherit',
-                  fontSize: '10px',
-                  fontWeight: 800,
+                  fontSize: '12.5px',
+                  fontWeight: 700,
                   cursor: 'pointer',
                 }}
               >
@@ -1425,14 +1458,10 @@ const CornerOverlay: React.FC = () => {
             />
           ) : subView === 'customize' ? (
             <div
-              className="tht-vault-scroll"
               style={{
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '8px',
-                maxHeight: '340px',
-                overflowY: 'auto',
-                paddingRight: '2px',
               }}
             >
               {/* Custom Pet Name */}
@@ -1452,14 +1481,14 @@ const CornerOverlay: React.FC = () => {
                   style={{
                     flex: 1,
                     minWidth: 0,
-                    padding: '4px 7px',
-                    borderRadius: '5px',
+                    padding: '7px 10px',
+                    borderRadius: '6px',
                     border: '1px solid #334155',
                     background: '#0f172a',
                     color: '#f8fafc',
                     fontFamily: 'inherit',
-                    fontSize: '10.5px',
-                    fontWeight: 700,
+                    fontSize: '13px',
+                    fontWeight: 600,
                   }}
                 />
                 <button
@@ -1467,14 +1496,14 @@ const CornerOverlay: React.FC = () => {
                   className="tht-mini-btn"
                   onClick={() => void handleQuickCustomize({ name: nameDraft })}
                   style={{
-                    padding: '4px 8px',
-                    borderRadius: '5px',
+                    padding: '7px 12px',
+                    borderRadius: '6px',
                     border: '1px solid #22c55e',
                     background: 'rgba(34, 197, 94, 0.18)',
-                    color: '#86efac',
+                    color: '#bbf7d0',
                     fontFamily: 'inherit',
-                    fontSize: '9.5px',
-                    fontWeight: 800,
+                    fontSize: '12px',
+                    fontWeight: 700,
                     cursor: 'pointer',
                   }}
                 >
@@ -1495,18 +1524,18 @@ const CornerOverlay: React.FC = () => {
                 }
                 style={{
                   width: '100%',
-                  padding: '6px 8px',
-                  borderRadius: '6px',
+                  padding: '9px 10px',
+                  borderRadius: '7px',
                   border: `1.5px ${levelInfo.level >= CUSTOM_DESIGNER_MIN_LEVEL ? 'solid #c084fc' : 'dashed #334155'}`,
                   background:
                     levelInfo.level >= CUSTOM_DESIGNER_MIN_LEVEL
                       ? 'rgba(168, 85, 247, 0.22)'
                       : '#0f172a',
                   color:
-                    levelInfo.level >= CUSTOM_DESIGNER_MIN_LEVEL ? '#f3e8ff' : '#64748b',
+                    levelInfo.level >= CUSTOM_DESIGNER_MIN_LEVEL ? '#f3e8ff' : '#94a3b8',
                   fontFamily: 'inherit',
-                  fontSize: '10px',
-                  fontWeight: 900,
+                  fontSize: '12.5px',
+                  fontWeight: 800,
                   cursor:
                     levelInfo.level >= CUSTOM_DESIGNER_MIN_LEVEL ? 'pointer' : 'not-allowed',
                 }}
@@ -1517,27 +1546,36 @@ const CornerOverlay: React.FC = () => {
               </button>
               <div
                 style={{
-                  padding: '6px 8px',
+                  padding: '8px 10px',
                   borderRadius: '6px',
                   background: 'rgba(250, 204, 21, 0.1)',
                   border: '1px solid #facc15',
-                  fontSize: '9.5px',
+                  fontSize: '12px',
+                  fontWeight: 700,
                   color: '#fef08a',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '4px',
                 }}
               >
                 <span>
                   ⭐ LV.{levelInfo.level} ({levelInfo.currentXp}/{levelInfo.nextLevelXp} XP)
                 </span>
-                <span style={{ color: '#93c5fd', fontSize: '8.5px' }}>Per-species gear</span>
+                <span style={{ color: '#bae6fd', fontSize: '11px' }}>Per-species gear</span>
               </div>
 
-              <div style={{ fontSize: '10px', fontWeight: 900, color: '#38bdf8' }}>
+              <div style={{ fontSize: '12px', fontWeight: 800, color: '#38bdf8' }}>
                 AVATAR SPECIES
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))',
+                  gap: '6px',
+                }}
+              >
                 {PET_AVATARS.map((item) => {
                   const unlocked = levelInfo.level >= item.minLevel;
                   const active = petState.customization.avatar === item.id;
@@ -1550,14 +1588,14 @@ const CornerOverlay: React.FC = () => {
                       onClick={() => void handleQuickCustomize({ avatar: item.id })}
                       title={unlocked ? item.label : `Unlocks at Level ${item.minLevel}`}
                       style={{
-                        padding: '5px 4px',
-                        borderRadius: '5px',
+                        padding: '7px 6px',
+                        borderRadius: '6px',
                         border: `1px ${unlocked ? 'solid' : 'dashed'} ${active ? '#facc15' : '#334155'}`,
                         background: active ? 'rgba(250, 204, 21, 0.16)' : '#0f172a',
-                        color: active ? '#fef08a' : unlocked ? '#cbd5e1' : '#64748b',
+                        color: active ? '#fef08a' : unlocked ? '#e2e8f0' : '#94a3b8',
                         fontFamily: 'inherit',
-                        fontSize: '9.5px',
-                        fontWeight: 800,
+                        fontSize: '12px',
+                        fontWeight: 700,
                         cursor: unlocked ? 'pointer' : 'not-allowed',
                       }}
                     >
@@ -1567,10 +1605,16 @@ const CornerOverlay: React.FC = () => {
                 })}
               </div>
 
-              <div style={{ fontSize: '10px', fontWeight: 900, color: '#38bdf8' }}>
+              <div style={{ fontSize: '12px', fontWeight: 800, color: '#38bdf8' }}>
                 HATS &amp; ACCESSORIES
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))',
+                  gap: '6px',
+                }}
+              >
                 {PET_ACCESSORIES.map((item) => {
                   const unlocked = levelInfo.level >= item.minLevel;
                   const active = petState.customization.accessory === item.id;
@@ -1583,14 +1627,14 @@ const CornerOverlay: React.FC = () => {
                       onClick={() => void handleQuickCustomize({ accessory: item.id })}
                       title={unlocked ? item.label : `Unlocks at Level ${item.minLevel}`}
                       style={{
-                        padding: '5px 4px',
-                        borderRadius: '5px',
+                        padding: '7px 6px',
+                        borderRadius: '6px',
                         border: `1px ${unlocked ? 'solid' : 'dashed'} ${active ? '#facc15' : '#334155'}`,
                         background: active ? 'rgba(250, 204, 21, 0.16)' : '#0f172a',
-                        color: active ? '#fef08a' : unlocked ? '#cbd5e1' : '#64748b',
+                        color: active ? '#fef08a' : unlocked ? '#e2e8f0' : '#94a3b8',
                         fontFamily: 'inherit',
-                        fontSize: '9.5px',
-                        fontWeight: 800,
+                        fontSize: '12px',
+                        fontWeight: 700,
                         cursor: unlocked ? 'pointer' : 'not-allowed',
                       }}
                     >
@@ -1600,8 +1644,14 @@ const CornerOverlay: React.FC = () => {
                 })}
               </div>
 
-              <div style={{ fontSize: '10px', fontWeight: 900, color: '#38bdf8' }}>COLOR SKIN</div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
+              <div style={{ fontSize: '12px', fontWeight: 800, color: '#38bdf8' }}>COLOR SKIN</div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))',
+                  gap: '6px',
+                }}
+              >
                 {PET_PALETTES.map((item) => {
                   const unlocked = levelInfo.level >= item.minLevel;
                   const active = petState.customization.palette === item.id;
@@ -1617,23 +1667,23 @@ const CornerOverlay: React.FC = () => {
                         display: 'inline-flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        gap: '4px',
-                        padding: '5px 4px',
-                        borderRadius: '5px',
+                        gap: '5px',
+                        padding: '7px 6px',
+                        borderRadius: '6px',
                         border: `1px ${unlocked ? 'solid' : 'dashed'} ${active ? '#facc15' : '#334155'}`,
                         background: active ? 'rgba(250, 204, 21, 0.16)' : '#0f172a',
-                        color: active ? '#fef08a' : unlocked ? '#cbd5e1' : '#64748b',
+                        color: active ? '#fef08a' : unlocked ? '#e2e8f0' : '#94a3b8',
                         fontFamily: 'inherit',
-                        fontSize: '9.5px',
-                        fontWeight: 800,
+                        fontSize: '12px',
+                        fontWeight: 700,
                         cursor: unlocked ? 'pointer' : 'not-allowed',
                       }}
                     >
                       {unlocked ? (
                         <span
                           style={{
-                            width: '8px',
-                            height: '8px',
+                            width: '10px',
+                            height: '10px',
                             borderRadius: '999px',
                             background: item.swatch,
                             display: 'inline-block',
@@ -1648,8 +1698,14 @@ const CornerOverlay: React.FC = () => {
                 })}
               </div>
 
-              <div style={{ fontSize: '10px', fontWeight: 900, color: '#38bdf8' }}>STAGE THEME</div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
+              <div style={{ fontSize: '12px', fontWeight: 800, color: '#38bdf8' }}>STAGE THEME</div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))',
+                  gap: '6px',
+                }}
+              >
                 {PET_THEMES.map((item) => {
                   const unlocked = levelInfo.level >= item.minLevel;
                   const active = petState.customization.theme === item.id;
@@ -1662,14 +1718,14 @@ const CornerOverlay: React.FC = () => {
                       onClick={() => void handleQuickCustomize({ theme: item.id })}
                       title={unlocked ? item.label : `Unlocks at Level ${item.minLevel}`}
                       style={{
-                        padding: '5px 4px',
-                        borderRadius: '5px',
+                        padding: '7px 6px',
+                        borderRadius: '6px',
                         border: `1px ${unlocked ? 'solid' : 'dashed'} ${active ? '#facc15' : '#334155'}`,
                         background: active ? 'rgba(250, 204, 21, 0.16)' : '#0f172a',
-                        color: active ? '#fef08a' : unlocked ? '#cbd5e1' : '#64748b',
+                        color: active ? '#fef08a' : unlocked ? '#e2e8f0' : '#94a3b8',
                         fontFamily: 'inherit',
-                        fontSize: '9.5px',
-                        fontWeight: 800,
+                        fontSize: '12px',
+                        fontWeight: 700,
                         cursor: unlocked ? 'pointer' : 'not-allowed',
                       }}
                     >
@@ -1685,14 +1741,14 @@ const CornerOverlay: React.FC = () => {
                 onClick={() => setSubView('main')}
                 style={{
                   width: '100%',
-                  padding: '6px 8px',
+                  padding: '8px 10px',
                   borderRadius: '6px',
                   border: '1px solid #38bdf8',
                   background: 'rgba(56, 189, 248, 0.16)',
-                  color: '#bae6fd',
+                  color: '#e0f2fe',
                   fontFamily: 'inherit',
-                  fontSize: '10px',
-                  fontWeight: 800,
+                  fontSize: '12.5px',
+                  fontWeight: 700,
                   cursor: 'pointer',
                 }}
               >
@@ -1701,25 +1757,21 @@ const CornerOverlay: React.FC = () => {
             </div>
           ) : subView === 'guide' ? (
             <div
-              className="tht-vault-scroll"
               style={{
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '8px',
-                maxHeight: '340px',
-                overflowY: 'auto',
-                paddingRight: '2px',
               }}
             >
               <div
                 style={{
-                  padding: '7px 8px',
+                  padding: '9px 10px',
                   borderRadius: '6px',
                   background: 'rgba(250, 204, 21, 0.1)',
                   border: '1px solid #facc15',
-                  fontSize: '10.5px',
+                  fontSize: '12.5px',
                   color: '#fef08a',
-                  lineHeight: 1.35,
+                  lineHeight: 1.4,
                 }}
               >
                 <strong>📖 Care Guide:</strong> Keep tabs tidy to heal HP, earn XP, and evolve!
@@ -1732,12 +1784,12 @@ const CornerOverlay: React.FC = () => {
               ].map((section) => (
                 <div
                   key={section.heading}
-                  style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}
+                  style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}
                 >
                   <div
                     style={{
-                      fontSize: '10px',
-                      fontWeight: 900,
+                      fontSize: '12px',
+                      fontWeight: 800,
                       color: '#38bdf8',
                       textTransform: 'uppercase',
                     }}
@@ -1750,33 +1802,33 @@ const CornerOverlay: React.FC = () => {
                       <div
                         key={item.badge}
                         style={{
-                          padding: '5px 7px',
+                          padding: '8px 10px',
                           borderRadius: '6px',
                           background: '#0f172a',
                           border: '1px solid #1e293b',
                           display: 'flex',
                           flexDirection: 'column',
-                          gap: '2px',
+                          gap: '4px',
                         }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                           <span
                             style={{
-                              fontSize: '8.5px',
-                              fontWeight: 900,
-                              padding: '1px 4px',
-                              borderRadius: '3px',
+                              fontSize: '10.5px',
+                              fontWeight: 800,
+                              padding: '2px 6px',
+                              borderRadius: '4px',
                               color,
                               border: `1px solid ${color}`,
                             }}
                           >
                             {item.badge}
                           </span>
-                          <span style={{ fontSize: '10px', fontWeight: 800, color: '#f1f5f9' }}>
+                          <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#f8fafc' }}>
                             {item.title}
                           </span>
                         </div>
-                        <div style={{ fontSize: '9.5px', color: '#94a3b8', lineHeight: 1.35 }}>
+                        <div style={{ fontSize: '12px', color: '#cbd5e1', lineHeight: 1.45 }}>
                           {item.detail}
                         </div>
                       </div>
@@ -1791,14 +1843,14 @@ const CornerOverlay: React.FC = () => {
                 onClick={() => setSubView('main')}
                 style={{
                   width: '100%',
-                  padding: '6px 8px',
+                  padding: '8px 10px',
                   borderRadius: '6px',
                   border: '1px solid #38bdf8',
                   background: 'rgba(56, 189, 248, 0.16)',
-                  color: '#bae6fd',
+                  color: '#e0f2fe',
                   fontFamily: 'inherit',
-                  fontSize: '10px',
-                  fontWeight: 800,
+                  fontSize: '12.5px',
+                  fontWeight: 700,
                   cursor: 'pointer',
                 }}
               >
@@ -1822,8 +1874,8 @@ const CornerOverlay: React.FC = () => {
                       'linear-gradient(90deg, rgba(250, 204, 21, 0.22), rgba(168, 85, 247, 0.22))',
                     color: '#fef08a',
                     fontFamily: 'inherit',
-                    fontSize: '10px',
-                    fontWeight: 900,
+                    fontSize: '12px',
+                    fontWeight: 800,
                     cursor: 'pointer',
                   }}
                 >
@@ -1836,16 +1888,16 @@ const CornerOverlay: React.FC = () => {
                 <div
                   role="alert"
                   style={{
-                    padding: '7px 8px',
+                    padding: '9px 10px',
                     borderRadius: '6px',
                     background: 'rgba(239, 68, 68, 0.16)',
                     border: '1px solid #ef4444',
-                    fontSize: '10px',
-                    lineHeight: 1.35,
+                    fontSize: '12px',
+                    lineHeight: 1.4,
                     color: '#fecaca',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '4px',
+                    gap: '6px',
                   }}
                 >
                   <span>
@@ -1857,14 +1909,14 @@ const CornerOverlay: React.FC = () => {
                     onClick={() => setSubView('guide')}
                     style={{
                       alignSelf: 'flex-start',
-                      padding: '2px 6px',
-                      borderRadius: '4px',
+                      padding: '4px 8px',
+                      borderRadius: '5px',
                       border: '1px solid #f87171',
                       background: 'rgba(239, 68, 68, 0.25)',
                       color: '#ffffff',
                       fontFamily: 'inherit',
-                      fontSize: '9.5px',
-                      fontWeight: 800,
+                      fontSize: '11.5px',
+                      fontWeight: 700,
                       cursor: 'pointer',
                     }}
                   >
@@ -1879,10 +1931,10 @@ const CornerOverlay: React.FC = () => {
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  fontSize: '11px',
-                  color: '#cbd5e1',
+                  fontSize: '12.5px',
+                  color: '#e2e8f0',
                   flexWrap: 'wrap',
-                  gap: '4px',
+                  gap: '6px',
                 }}
               >
             <span style={{ color: accentColor, fontWeight: 800 }}>● {MOOD_LABELS[mood]}</span>
@@ -1912,7 +1964,7 @@ const CornerOverlay: React.FC = () => {
                 mood={mood}
                 tabCount={tabCount}
                 hp={petState.hp}
-                size={112}
+                size={fullStageSpriteSize}
                 showSpeechBubble
                 feedBurst={feedBurst}
                 customization={petState.customization}
@@ -1960,8 +2012,8 @@ const CornerOverlay: React.FC = () => {
                       background: 'rgba(34, 197, 94, 0.2)',
                       color: '#86efac',
                       fontFamily: 'inherit',
-                      fontSize: '10px',
-                      fontWeight: 900,
+                      fontSize: '12px',
+                      fontWeight: 800,
                       cursor: 'pointer',
                     }}
                   >
@@ -1975,14 +2027,14 @@ const CornerOverlay: React.FC = () => {
                     onClick={() => void handleWidgetUsePowerUp('elixir')}
                     style={{
                       flex: 1,
-                      padding: '6px 8px',
+                      padding: '7px 8px',
                       borderRadius: '6px',
                       border: '1px solid #f472b6',
                       background: 'rgba(244, 114, 182, 0.2)',
                       color: '#fbcfe8',
                       fontFamily: 'inherit',
-                      fontSize: '10px',
-                      fontWeight: 900,
+                      fontSize: '12px',
+                      fontWeight: 800,
                       cursor: 'pointer',
                     }}
                   >
@@ -1999,13 +2051,13 @@ const CornerOverlay: React.FC = () => {
                 onClick={() => void handleQuickAction('zap')}
                 style={{
                   width: '100%',
-                  padding: '8px 10px',
+                  padding: '9px 10px',
                   borderRadius: '7px',
                   border: '1px solid #f59e0b',
                   background: 'rgba(245, 158, 11, 0.2)',
                   color: '#fde68a',
                   fontFamily: 'inherit',
-                  fontSize: '11px',
+                  fontSize: '12.5px',
                   fontWeight: 800,
                   cursor: 'pointer',
                   textTransform: 'uppercase',
@@ -2024,14 +2076,14 @@ const CornerOverlay: React.FC = () => {
                 disabled={busyAction !== null}
                 onClick={() => void handleQuickAction('purge')}
                 style={{
-                  padding: '8px 8px',
+                  padding: '9px 8px',
                   borderRadius: '7px',
                   border: '1px solid #22c55e',
                   background: 'rgba(34, 197, 94, 0.16)',
                   color: '#bbf7d0',
                   fontFamily: 'inherit',
-                  fontSize: '11px',
-                  fontWeight: 800,
+                  fontSize: '12.5px',
+                  fontWeight: 700,
                   cursor: 'pointer',
                 }}
               >
@@ -2043,14 +2095,14 @@ const CornerOverlay: React.FC = () => {
                 disabled={busyAction !== null}
                 onClick={() => void handleQuickAction('tidy')}
                 style={{
-                  padding: '8px 8px',
+                  padding: '9px 8px',
                   borderRadius: '7px',
                   border: '1px solid #38bdf8',
                   background: 'rgba(56, 189, 248, 0.16)',
-                  color: '#bae6fd',
+                  color: '#e0f2fe',
                   fontFamily: 'inherit',
-                  fontSize: '11px',
-                  fontWeight: 800,
+                  fontSize: '12.5px',
+                  fontWeight: 700,
                   cursor: 'pointer',
                 }}
               >
@@ -2074,7 +2126,7 @@ const CornerOverlay: React.FC = () => {
                 style={{
                   display: 'flex',
                   justifyContent: 'space-between',
-                  fontSize: '10px',
+                  fontSize: '12px',
                   fontWeight: 800,
                   color: '#93c5fd',
                   textTransform: 'uppercase',
@@ -2085,7 +2137,7 @@ const CornerOverlay: React.FC = () => {
               </div>
 
               {petState.cryoVault.length === 0 ? (
-                <div style={{ fontSize: '10px', color: '#64748b' }}>
+                <div style={{ fontSize: '12px', color: '#94a3b8' }}>
                   Purged stale tabs are safely frozen here for 1-click recovery.
                 </div>
               ) : (
@@ -2097,9 +2149,7 @@ const CornerOverlay: React.FC = () => {
                     padding: 0,
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '5px',
-                    maxHeight: '130px',
-                    overflowY: 'auto',
+                    gap: '6px',
                   }}
                 >
                   {petState.cryoVault.slice(0, 8).map((entry) => (
@@ -2109,8 +2159,8 @@ const CornerOverlay: React.FC = () => {
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        gap: '6px',
-                        padding: '5px 7px',
+                        gap: '8px',
+                        padding: '7px 9px',
                         background: '#0f172a',
                         border: '1px solid #1e293b',
                         borderRadius: '6px',
@@ -2120,9 +2170,9 @@ const CornerOverlay: React.FC = () => {
                         <div
                           title={entry.title}
                           style={{
-                            fontSize: '10px',
+                            fontSize: '12px',
                             fontWeight: 700,
-                            color: '#e2e8f0',
+                            color: '#f1f5f9',
                             whiteSpace: 'nowrap',
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
@@ -2130,7 +2180,7 @@ const CornerOverlay: React.FC = () => {
                         >
                           {entry.title}
                         </div>
-                        <div style={{ fontSize: '9px', color: '#64748b' }}>
+                        <div style={{ fontSize: '11px', color: '#94a3b8' }}>
                           {extractDomain(entry.url)}
                         </div>
                       </div>
@@ -2141,14 +2191,14 @@ const CornerOverlay: React.FC = () => {
                         onClick={() => void handleRevive(entry)}
                         style={{
                           flexShrink: 0,
-                          padding: '3px 7px',
-                          borderRadius: '4px',
+                          padding: '5px 9px',
+                          borderRadius: '5px',
                           border: '1px solid #38bdf8',
                           background: 'rgba(56, 189, 248, 0.15)',
-                          color: '#bae6fd',
+                          color: '#e0f2fe',
                           fontFamily: 'inherit',
-                          fontSize: '10px',
-                          fontWeight: 800,
+                          fontSize: '11.5px',
+                          fontWeight: 700,
                           cursor: 'pointer',
                         }}
                       >
@@ -2166,12 +2216,12 @@ const CornerOverlay: React.FC = () => {
             <div
               role="status"
               style={{
-                padding: '6px 8px',
+                padding: '8px 10px',
                 borderRadius: '6px',
                 border: `1px solid ${noticeBorder}`,
-                background: 'rgba(15, 23, 42, 0.9)',
-                fontSize: '10px',
-                color: '#e2e8f0',
+                background: 'rgba(15, 23, 42, 0.92)',
+                fontSize: '12px',
+                color: '#f1f5f9',
               }}
             >
               {notice.text}
@@ -2179,6 +2229,7 @@ const CornerOverlay: React.FC = () => {
           )}
             </>
           )}
+          </div>
         </div>
       )}
 

@@ -151,10 +151,10 @@ export const CustomPetDesigner: React.FC<CustomPetDesignerProps> = ({
         }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-          <span style={{ fontSize: '11px', fontWeight: 900, color: '#fef08a' }}>
+          <span style={{ fontSize: '13px', fontWeight: 800, color: '#fef08a' }}>
             ✏️ PIXEL DESIGNER
           </span>
-          <span style={{ fontSize: '9.5px', color: '#cbd5e1', lineHeight: 1.3 }}>
+          <span style={{ fontSize: '11.5px', color: '#cbd5e1', lineHeight: 1.4 }}>
             Click &amp; drag to draw your own 12×12 Tamagotchi! Hats still fit on top.
           </span>
         </div>
@@ -184,8 +184,8 @@ export const CustomPetDesigner: React.FC<CustomPetDesignerProps> = ({
             background: mirror ? 'rgba(56, 189, 248, 0.2)' : '#0b1120',
             color: mirror ? '#bae6fd' : '#94a3b8',
             fontFamily: 'inherit',
-            fontSize: '9.5px',
-            fontWeight: 800,
+            fontSize: '11.5px',
+            fontWeight: 700,
             cursor: 'pointer',
           }}
         >
@@ -201,8 +201,8 @@ export const CustomPetDesigner: React.FC<CustomPetDesignerProps> = ({
             background: eraser ? 'rgba(250, 204, 21, 0.18)' : '#0b1120',
             color: eraser ? '#fef08a' : '#cbd5e1',
             fontFamily: 'inherit',
-            fontSize: '9.5px',
-            fontWeight: 800,
+            fontSize: '11.5px',
+            fontWeight: 700,
             cursor: 'pointer',
           }}
         >
@@ -218,7 +218,7 @@ export const CustomPetDesigner: React.FC<CustomPetDesignerProps> = ({
             background: '#0b1120',
             color: '#cbd5e1',
             fontFamily: 'inherit',
-            fontSize: '9.5px',
+            fontSize: '11.5px',
             fontWeight: 700,
             cursor: 'pointer',
           }}
@@ -235,7 +235,7 @@ export const CustomPetDesigner: React.FC<CustomPetDesignerProps> = ({
             background: '#0b1120',
             color: '#cbd5e1',
             fontFamily: 'inherit',
-            fontSize: '9.5px',
+            fontSize: '11.5px',
             fontWeight: 700,
             cursor: 'pointer',
           }}
@@ -252,7 +252,7 @@ export const CustomPetDesigner: React.FC<CustomPetDesignerProps> = ({
             background: '#0b1120',
             color: '#cbd5e1',
             fontFamily: 'inherit',
-            fontSize: '9.5px',
+            fontSize: '11.5px',
             fontWeight: 700,
             cursor: 'pointer',
           }}
@@ -269,7 +269,7 @@ export const CustomPetDesigner: React.FC<CustomPetDesignerProps> = ({
             background: 'rgba(239, 68, 68, 0.14)',
             color: '#fca5a5',
             fontFamily: 'inherit',
-            fontSize: '9.5px',
+            fontSize: '11.5px',
             fontWeight: 700,
             cursor: 'pointer',
           }}
@@ -317,7 +317,7 @@ export const CustomPetDesigner: React.FC<CustomPetDesignerProps> = ({
           padding: '2px',
           aspectRatio: '1 / 1',
           width: '100%',
-          maxWidth: '236px',
+          maxWidth: 'min(100%, 300px)',
           margin: '0 auto',
           boxSizing: 'border-box',
         }}
@@ -357,8 +357,8 @@ export const CustomPetDesigner: React.FC<CustomPetDesignerProps> = ({
             background: '#0f172a',
             color: '#cbd5e1',
             fontFamily: 'inherit',
-            fontSize: '10px',
-            fontWeight: 800,
+            fontSize: '12px',
+            fontWeight: 700,
             cursor: 'pointer',
           }}
         >
@@ -375,8 +375,8 @@ export const CustomPetDesigner: React.FC<CustomPetDesignerProps> = ({
             background: 'linear-gradient(180deg, #22c55e 0%, #16a34a 100%)',
             color: '#052e16',
             fontFamily: 'inherit',
-            fontSize: '10.5px',
-            fontWeight: 900,
+            fontSize: '12.5px',
+            fontWeight: 800,
             cursor: 'pointer',
           }}
         >
