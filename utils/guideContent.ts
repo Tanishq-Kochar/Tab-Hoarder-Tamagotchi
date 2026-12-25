@@ -82,6 +82,13 @@ export const SITUATION_PLAYBOOK: GuideItem[] = [
     detail: `Tabby never dies permanently! Use a reserved 🧪 HP Potion (+35 HP) or 💖 Full Elixir for instant heal, or Zap/Purge/Tidy and keep ≤10 tabs (+4 HP & +5 🪙 / ${TICK_PERIOD_MINUTES}m).`,
   },
   {
+    badge: '🍅 FOCUS',
+    tone: 'purple',
+    title: 'Pomodoro Focus Sprints (+25% Clean Bonus!)',
+    detail:
+      'Start a 5m–45m Focus Sprint! Stay disciplined (≤2 new tabs opened) to earn +25% bonus Coins, XP & HP when the timer finishes.',
+  },
+  {
     badge: '🪙 SHOP & 🎁',
     tone: 'amber',
     title: 'Earn Coins, Claim Daily Prizes & Buy Power-Ups',

@@ -25,6 +25,7 @@ export interface PetSpriteProps {
   feedBurst?: FeedBurstEvent | null;
   customization?: Partial<PetCustomization>;
   customSprite?: string[];
+  isFocusing?: boolean;
 }
 
 interface PaletteColors {
@@ -123,7 +124,12 @@ function buildSpeechLine(
   tabCount: number,
   oldestTabTitle?: string | null,
   oldestTabAge?: string | null,
+  isFocusing = false,
 ): string {
+  if (isFocusing) {
+    return `🍅 Focus Mode ON! Deep work time — keep tabs steady for bonus 🪙 & XP!`;
+  }
+
   const callout = oldestTabTitle
     ? `"${truncateTitle(oldestTabTitle)}"${oldestTabAge ? ` (${oldestTabAge})` : ''}`
     : null;
@@ -1048,13 +1054,14 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
   feedBurst = null,
   customization,
   customSprite,
+  isFocusing = false,
 }) => {
   const avatar: PetAvatarId = customization?.avatar ?? 'classic';
   const accessory: PetAccessoryId = customization?.accessory ?? 'none';
   const palette: PetPaletteId = customization?.palette ?? 'default';
 
   const animClass = `tht-anim-${mood}`;
-  const speech = buildSpeechLine(mood, tabCount, oldestTabTitle, oldestTabAge);
+  const speech = buildSpeechLine(mood, tabCount, oldestTabTitle, oldestTabAge, isFocusing);
   const { node: avatarNode, eyeY } = renderAvatarSprite(
     avatar,
     stage,
@@ -1199,6 +1206,16 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
           >
             {avatarNode}
             <AccessoryOverlay accessory={accessory} eyeY={eyeY} />
+            {isFocusing && accessory !== 'sunglasses' && accessory !== 'visor' && (
+              <g>
+                {/* Pixel study glasses + glowing focus spark */}
+                <rect x="6" y={eyeY} width="4" height="2" fill="none" stroke="#38bdf8" strokeWidth="0.6" />
+                <rect x="12" y={eyeY} width="4" height="2" fill="none" stroke="#38bdf8" strokeWidth="0.6" />
+                <rect x="10" y={eyeY} width="2" height="1" fill="#38bdf8" />
+                <rect x="2" y="2" width="2" height="2" fill="#f43f5e" />
+                <rect x="3" y="1" width="1" height="1" fill="#4ade80" />
+              </g>
+            )}
             <MoodOverlay mood={mood} />
           </svg>
         </div>

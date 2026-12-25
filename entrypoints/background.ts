@@ -1,6 +1,8 @@
 import {
   ALARM_NAME,
+  FOCUS_ALARM_NAME,
   clearCryoVault,
+  completeFocusSession,
   ensureHealthAlarm,
   groupTabsByDomain,
   loadPetState,
@@ -45,6 +47,8 @@ export default defineBackground(() => {
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm?.name === ALARM_NAME) {
       safeRun('onAlarm:pet-health-tick', () => runHealthTick());
+    } else if (alarm?.name === FOCUS_ALARM_NAME) {
+      safeRun('onAlarm:pet-focus-complete', () => completeFocusSession());
     }
   });
 

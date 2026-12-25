@@ -5,6 +5,7 @@ import { CustomPetDesigner } from '../components/CustomPetDesigner';
 import {
   CUSTOM_DESIGNER_MIN_LEVEL,
   DAILY_REWARD_TIERS,
+  FOCUS_PRESETS,
   HP_POTION_HEAL,
   MOOD_COLORS,
   MOOD_LABELS,
@@ -16,7 +17,9 @@ import {
   SHOP_ITEMS,
   STORAGE_KEY,
   buyShopItem,
+  cancelFocusSession,
   claimDailyReward,
+  completeFocusSession,
   computeEvolutionProgress,
   computeEvolutionStage,
   computeLevelInfo,
@@ -24,6 +27,7 @@ import {
   getDailyRewardStatus,
   loadPetState,
   saveCustomSprite,
+  startFocusSession,
   updatePetCustomization,
   useHpPowerUp,
   type CryoVaultEntry,
@@ -232,6 +236,13 @@ function clampPositionToViewport(
   };
 }
 
+function formatCountdown(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 function extractDomain(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
@@ -293,6 +304,7 @@ const CornerOverlay: React.FC = () => {
   const [feedBurst, setFeedBurst] = useState<FeedBurstEvent | null>(null);
   const [reacting, setReacting] = useState(false);
   const [busyAction, setBusyAction] = useState<'zap' | 'purge' | 'tidy' | string | null>(null);
+  const [nowTs, setNowTs] = useState<number>(() => Date.now());
 
   const prevStateRef = useRef<PetState | null>(null);
   const prefsRef = useRef<WidgetPrefs>(DEFAULT_PREFS);
@@ -587,7 +599,11 @@ const CornerOverlay: React.FC = () => {
         const hpDelta = next.hp - prev.hp;
         const tabDelta = next.lastKnownTabCount - prev.lastKnownTabCount;
 
-        if (nextStage !== prevStage) {
+        if (next.focusCompletedCount > prev.focusCompletedCount) {
+          triggerReaction();
+          triggerBurst('🍅 DONE!');
+          showNotice(`🍅 Focus Sprint complete! Nice deep work!`, 'happy');
+        } else if (nextStage !== prevStage) {
           triggerReaction();
           triggerBurst('EVOLVED!');
           showNotice(`I evolved into ${nextStage}! ✨ (Lv.${nextLevel})`, 'happy');
@@ -621,7 +637,12 @@ const CornerOverlay: React.FC = () => {
         } else if (tabDelta > 0) {
           triggerReaction();
           const count = next.lastKnownTabCount;
-          if (count > 40) {
+          if (next.focusSession) {
+            showNotice(
+              `🍅 Stay focused! (${next.focusSession.tabsOpenedDuring} new tabs opened)`,
+              'warn',
+            );
+          } else if (count > 40) {
             showNotice(`SOS! ${count} tabs open! My RAM lungs!`, 'warn');
           } else if (count >= 26) {
             showNotice(`Oof… ${count} tabs open. Feeling feverish!`, 'warn');
@@ -809,6 +830,52 @@ const CornerOverlay: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    if (!petState?.focusSession) return;
+    const tick = () => {
+      const current = Date.now();
+      setNowTs(current);
+      if (petState.focusSession && current >= petState.focusSession.endsAt) {
+        void completeFocusSession(current).then((res) => {
+          if (res.completed) {
+            setPetState(res.state);
+            triggerReaction();
+            triggerBurst(`+${res.coinsGained}🪙`);
+            showNotice(
+              `🍅 Focus Complete! +${res.coinsGained} 🪙, +${res.xpGained} XP${res.cleanBonus ? ' (Clean +25%!)' : ''}`,
+              'happy',
+            );
+          }
+        });
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [petState?.focusSession, showNotice, triggerBurst, triggerReaction]);
+
+  const handleWidgetStartFocus = async (minutes: number) => {
+    try {
+      const updated = await startFocusSession(minutes);
+      setPetState(updated);
+      setNowTs(Date.now());
+      triggerReaction();
+      showNotice(`🍅 ${minutes}m Focus Sprint started! Keep tabs steady!`, 'info');
+    } catch {
+      showNotice('Could not start Focus Sprint.', 'warn');
+    }
+  };
+
+  const handleWidgetCancelFocus = async () => {
+    try {
+      const updated = await cancelFocusSession();
+      setPetState(updated);
+      showNotice('Focus Sprint stopped.', 'info');
+    } catch {
+      showNotice('Could not stop Focus Sprint.', 'warn');
+    }
+  };
+
   const handleWidgetUsePowerUp = async (kind: 'potion' | 'elixir') => {
     try {
       const res = await useHpPowerUp(kind);
@@ -841,6 +908,10 @@ const CornerOverlay: React.FC = () => {
   const dailyStatus = getDailyRewardStatus(petState);
   const stage = evolution.stage;
   const accentColor = MOOD_COLORS[mood];
+  const isFocusing = Boolean(petState.focusSession);
+  const focusRemainingMs = petState.focusSession
+    ? Math.max(0, petState.focusSession.endsAt - nowTs)
+    : 0;
   const activeTheme =
     PET_THEMES.find((t) => t.id === petState.customization.theme) ?? PET_THEMES[0]!;
   const noticeBorder =
@@ -920,7 +991,13 @@ const CornerOverlay: React.FC = () => {
             showSpeechBubble={false}
             customization={petState.customization}
             customSprite={petState.customSprite}
+            isFocusing={isFocusing}
           />
+          {isFocusing && (
+            <span style={{ color: '#fda4af', fontVariantNumeric: 'tabular-nums' }}>
+              🍅 {formatCountdown(focusRemainingMs)}
+            </span>
+          )}
           <span style={{ color: accentColor }}>{tabCount}</span>
           <span style={{ color: '#94a3b8', fontSize: '10px' }}>▲</span>
         </button>
@@ -1969,6 +2046,7 @@ const CornerOverlay: React.FC = () => {
                 feedBurst={feedBurst}
                 customization={petState.customization}
                 customSprite={petState.customSprite}
+                isFocusing={isFocusing}
               />
             </div>
           )}
@@ -1992,6 +2070,92 @@ const CornerOverlay: React.FC = () => {
                 percent={evolution.progressPercent}
                 fillColor="#38bdf8"
               />
+            )}
+          </div>
+
+          {/* Pomodoro Focus Sprint Widget Card */}
+          <div
+            style={{
+              padding: '8px 9px',
+              borderRadius: '7px',
+              background: '#0f172a',
+              border: `1px solid ${isFocusing ? '#f43f5e' : '#1e293b'}`,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                fontSize: '12px',
+                fontWeight: 800,
+                color: '#fda4af',
+              }}
+            >
+              <span>🍅 FOCUS SPRINT</span>
+              <span style={{ fontSize: '11px', color: '#94a3b8' }}>
+                {petState.focusCompletedCount} done
+              </span>
+            </div>
+            {petState.focusSession ? (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                <span
+                  style={{
+                    fontSize: '16px',
+                    fontWeight: 900,
+                    color: '#f8fafc',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  {formatCountdown(focusRemainingMs)}
+                </span>
+                <button
+                  type="button"
+                  className="tht-mini-btn"
+                  onClick={() => void handleWidgetCancelFocus()}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '5px',
+                    border: '1px solid rgba(239, 68, 68, 0.45)',
+                    background: 'rgba(239, 68, 68, 0.16)',
+                    color: '#fca5a5',
+                    fontFamily: 'inherit',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Stop
+                </button>
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '5px' }}>
+                {FOCUS_PRESETS.map((preset) => (
+                  <button
+                    key={preset.minutes}
+                    type="button"
+                    className="tht-mini-btn"
+                    onClick={() => void handleWidgetStartFocus(preset.minutes)}
+                    title={`Focus ${preset.minutes}m → +${preset.coins}🪙 +${preset.xp}XP`}
+                    style={{
+                      padding: '5px 4px',
+                      borderRadius: '5px',
+                      border: '1px solid #334155',
+                      background: '#131c2e',
+                      color: '#f1f5f9',
+                      fontFamily: 'inherit',
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
 
@@ -2335,7 +2499,33 @@ const CornerOverlay: React.FC = () => {
             feedBurst={feedBurst}
             customization={petState.customization}
             customSprite={petState.customSprite}
+            isFocusing={isFocusing}
           />
+
+          {/* Live Pomodoro countdown chip on the floating bubble */}
+          {isFocusing && (
+            <span
+              style={{
+                position: 'absolute',
+                bottom: '-8px',
+                left: '50%',
+                transform: 'translateX(-50%)',
+                padding: '1px 6px',
+                borderRadius: '999px',
+                background: '#be123c',
+                color: '#ffffff',
+                fontSize: '10.5px',
+                fontWeight: 800,
+                lineHeight: '16px',
+                whiteSpace: 'nowrap',
+                border: '1.5px solid #0b0f1a',
+                fontVariantNumeric: 'tabular-nums',
+                boxShadow: '0 2px 6px rgba(0, 0, 0, 0.5)',
+              }}
+            >
+              🍅 {formatCountdown(focusRemainingMs)}
+            </span>
+          )}
 
           {/* Mini live tab-count badge */}
           <span

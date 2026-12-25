@@ -4,6 +4,7 @@ import { CustomPetDesigner } from '../../components/CustomPetDesigner';
 import {
   CUSTOM_DESIGNER_MIN_LEVEL,
   DAILY_REWARD_TIERS,
+  FOCUS_PRESETS,
   HP_POTION_HEAL,
   MOOD_COLORS,
   MOOD_LABELS,
@@ -14,8 +15,10 @@ import {
   SHOP_ITEMS,
   STORAGE_KEY,
   buyShopItem,
+  cancelFocusSession,
   claimDailyReward,
   closeSingleStaleTab,
+  completeFocusSession,
   computeEvolutionProgress,
   computeEvolutionStage,
   computeLevelInfo,
@@ -31,6 +34,7 @@ import {
   saveCustomSprite,
   setCornerOverlayEnabled,
   setSoundEnabled,
+  startFocusSession,
   syncTabsAndBadge,
   updatePetCustomization,
   useHpPowerUp,
@@ -141,6 +145,13 @@ function sendRuntimeMessage<T>(payload: Record<string, unknown>): Promise<T> {
   });
 }
 
+function formatCountdown(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 export default function App() {
   const [petState, setPetState] = useState<PetState>(() => createDefaultPetState());
   const [tabCount, setTabCount] = useState<number>(0);
@@ -156,6 +167,7 @@ export default function App() {
   >('hud');
   const [nameDraft, setNameDraft] = useState('Tabby');
   const [feedBurst, setFeedBurst] = useState<FeedBurstEvent | null>(null);
+  const [nowTs, setNowTs] = useState<number>(() => Date.now());
   const toastTimerRef = useRef<number | null>(null);
   const burstTimerRef = useRef<number | null>(null);
 
@@ -528,6 +540,51 @@ export default function App() {
       }
     } catch {
       showToast('Shop purchase failed.');
+    }
+  };
+
+  useEffect(() => {
+    if (!petState.focusSession) return;
+    const tick = () => {
+      const current = Date.now();
+      setNowTs(current);
+      if (petState.focusSession && current >= petState.focusSession.endsAt) {
+        void completeFocusSession(current).then((res) => {
+          if (res.completed) {
+            setPetState(res.state);
+            triggerFeedBurst(res.hpGained, res.xpGained);
+            playEvolutionFanfare(res.state.soundEnabled);
+            showToast(
+              `🍅 Focus Complete! +${res.coinsGained} 🪙, +${res.xpGained} XP${res.cleanBonus ? ' (Clean +25%!)' : ''}`,
+            );
+          }
+        });
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [petState.focusSession, showToast, triggerFeedBurst]);
+
+  const handleStartFocus = async (minutes: number) => {
+    try {
+      const updated = await startFocusSession(minutes);
+      setPetState(updated);
+      setNowTs(Date.now());
+      playFeedChime(updated.soundEnabled);
+      showToast(`🍅 ${minutes}m Focus Sprint started! Keep tabs steady for +25% bonus!`);
+    } catch {
+      showToast('Could not start Focus Sprint.');
+    }
+  };
+
+  const handleCancelFocus = async () => {
+    try {
+      const updated = await cancelFocusSession();
+      setPetState(updated);
+      showToast('Focus Sprint stopped.');
+    } catch {
+      showToast('Could not stop Focus Sprint.');
     }
   };
 
@@ -1126,6 +1183,7 @@ export default function App() {
                 feedBurst={feedBurst}
                 customization={petState.customization}
                 customSprite={petState.customSprite}
+                isFocusing={Boolean(petState.focusSession)}
               />
             </div>
           </section>
@@ -1165,6 +1223,62 @@ export default function App() {
                 💖 Full Heal ({petState.fullElixirs})
               </button>
             )}
+          </div>
+        )}
+      </section>
+
+      {/* Pomodoro Focus Sprint Panel */}
+      <section className="focus-panel" aria-label="Pomodoro Focus Mode">
+        <div className="focus-header">
+          <span>🍅 Focus Sprint</span>
+          <span className="focus-done-tag">{petState.focusCompletedCount} done</span>
+        </div>
+        {petState.focusSession ? (
+          (() => {
+            const totalMs = Math.max(
+              1000,
+              petState.focusSession.endsAt - petState.focusSession.startedAt,
+            );
+            const remainingMs = Math.max(0, petState.focusSession.endsAt - nowTs);
+            const elapsedPct = Math.min(100, Math.round(((totalMs - remainingMs) / totalMs) * 100));
+            const cleanSoFar = petState.focusSession.tabsOpenedDuring <= 2;
+            return (
+              <div className="focus-active-body">
+                <div className="focus-timer-row">
+                  <span className="focus-countdown">{formatCountdown(remainingMs)}</span>
+                  <span className={`focus-clean-pill ${cleanSoFar ? 'clean-ok' : 'clean-warn'}`}>
+                    {cleanSoFar
+                      ? `Clean +25% (${petState.focusSession.tabsOpenedDuring}/2 tabs)`
+                      : `${petState.focusSession.tabsOpenedDuring} tabs opened`}
+                  </span>
+                </div>
+                <div className="focus-progress-track">
+                  <div className="focus-progress-fill" style={{ width: `${elapsedPct}%` }} />
+                </div>
+                <button
+                  type="button"
+                  className="focus-stop-btn"
+                  onClick={() => void handleCancelFocus()}
+                >
+                  Stop Sprint
+                </button>
+              </div>
+            );
+          })()
+        ) : (
+          <div className="focus-preset-grid">
+            {FOCUS_PRESETS.map((preset) => (
+              <button
+                key={preset.minutes}
+                type="button"
+                className="focus-preset-btn"
+                onClick={() => void handleStartFocus(preset.minutes)}
+                title={`Focus for ${preset.minutes}m → +${preset.coins} 🪙, +${preset.xp} XP, +${preset.hp} HP`}
+              >
+                <span className="focus-preset-time">{preset.label}</span>
+                <span className="focus-preset-reward">+{preset.coins}🪙</span>
+              </button>
+            ))}
           </div>
         )}
       </section>

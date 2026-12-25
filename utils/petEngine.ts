@@ -290,6 +290,8 @@ export interface PetState {
   fullElixirs: number;
   dailyLoginStreak: number;
   lastDailyClaimDate: string | null;
+  focusSession: FocusSession | null;
+  focusCompletedCount: number;
 }
 
 export interface StaleTabInfo {
@@ -341,6 +343,7 @@ export interface EvolutionProgress {
 
 export const STORAGE_KEY = 'tabHoarderPetState';
 export const ALARM_NAME = 'pet-health-tick';
+export const FOCUS_ALARM_NAME = 'pet-focus-complete';
 export const TICK_PERIOD_MINUTES = 15;
 export const STALE_THRESHOLD_MS = 48 * 60 * 60 * 1000; // 48 hours
 export const LOW_TAB_STREAK_LIMIT = 15;
@@ -437,6 +440,38 @@ export interface ShopPurchaseResult {
   state: PetState;
 }
 
+export interface FocusPreset {
+  minutes: number;
+  label: string;
+  coins: number;
+  xp: number;
+  hp: number;
+}
+
+export const FOCUS_PRESETS: FocusPreset[] = [
+  { minutes: 5, label: '5m', coins: 20, xp: 30, hp: 10 },
+  { minutes: 15, label: '15m', coins: 45, xp: 65, hp: 15 },
+  { minutes: 25, label: '25m', coins: 80, xp: 120, hp: 25 },
+  { minutes: 45, label: '45m', coins: 150, xp: 220, hp: 35 },
+];
+
+export interface FocusSession {
+  durationMinutes: number;
+  startedAt: number;
+  endsAt: number;
+  startTabCount: number;
+  tabsOpenedDuring: number;
+}
+
+export interface FocusCompleteResult {
+  completed: boolean;
+  cleanBonus: boolean;
+  coinsGained: number;
+  xpGained: number;
+  hpGained: number;
+  state: PetState;
+}
+
 export interface PowerUpUseResult {
   used: boolean;
   hpGained: number;
@@ -512,6 +547,8 @@ export function createDefaultPetState(now = Date.now()): PetState {
     fullElixirs: 0,
     dailyLoginStreak: 0,
     lastDailyClaimDate: null,
+    focusSession: null,
+    focusCompletedCount: 0,
   };
 }
 
@@ -950,6 +987,35 @@ function sanitizeCustomSprite(raw: unknown): string[] {
   return raw.map((cell) => (typeof cell === 'string' && hexPattern.test(cell) ? cell : ''));
 }
 
+function sanitizeFocusSession(raw: unknown): FocusSession | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Partial<FocusSession>;
+  if (
+    typeof obj.durationMinutes !== 'number' ||
+    !Number.isFinite(obj.durationMinutes) ||
+    obj.durationMinutes <= 0 ||
+    typeof obj.startedAt !== 'number' ||
+    !Number.isFinite(obj.startedAt) ||
+    typeof obj.endsAt !== 'number' ||
+    !Number.isFinite(obj.endsAt)
+  ) {
+    return null;
+  }
+  return {
+    durationMinutes: Math.round(obj.durationMinutes),
+    startedAt: obj.startedAt,
+    endsAt: obj.endsAt,
+    startTabCount:
+      typeof obj.startTabCount === 'number' && Number.isFinite(obj.startTabCount)
+        ? Math.max(0, Math.floor(obj.startTabCount))
+        : 0,
+    tabsOpenedDuring:
+      typeof obj.tabsOpenedDuring === 'number' && Number.isFinite(obj.tabsOpenedDuring)
+        ? Math.max(0, Math.floor(obj.tabsOpenedDuring))
+        : 0,
+  };
+}
+
 function sanitizeTabLastActive(raw: unknown): Record<string, number> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const clean: Record<string, number> = {};
@@ -1075,6 +1141,11 @@ export async function loadPetState(): Promise<PetState> {
         : defaults.dailyLoginStreak,
     lastDailyClaimDate:
       typeof raw.lastDailyClaimDate === 'string' ? raw.lastDailyClaimDate : null,
+    focusSession: sanitizeFocusSession(raw.focusSession),
+    focusCompletedCount:
+      typeof raw.focusCompletedCount === 'number' && Number.isFinite(raw.focusCompletedCount)
+        ? Math.max(0, Math.floor(raw.focusCompletedCount))
+        : 0,
   };
 }
 
@@ -1143,12 +1214,27 @@ export async function syncTabsAndBadge(
     const duplicateCount = countDuplicateTabs(tabs, nextTabLastActive, now);
     const streak = updateStreakForTabCount(state, openTabCount, now);
 
+    // Track tabs opened while a Pomodoro Focus Sprint is active
+    let nextFocusSession = state.focusSession;
+    if (
+      nextFocusSession &&
+      options.touchedTabId !== undefined &&
+      options.removedTabId === undefined &&
+      openTabCount > state.lastKnownTabCount
+    ) {
+      nextFocusSession = {
+        ...nextFocusSession,
+        tabsOpenedDuring: nextFocusSession.tabsOpenedDuring + (openTabCount - state.lastKnownTabCount),
+      };
+    }
+
     const nextState: PetState = {
       ...state,
       ...streak,
       tabLastActive: nextTabLastActive,
       lastKnownTabCount: openTabCount,
       duplicateCount,
+      focusSession: nextFocusSession,
     };
 
     await savePetState(nextState);
@@ -1999,6 +2085,132 @@ export async function useHpPowerUp(kind: 'potion' | 'elixir'): Promise<PowerUpUs
     await savePetState(nextState);
     await updateActionBadge(nextState.lastKnownTabCount, nextState.hp);
     return { used: true, hpGained, state: nextState };
+  });
+}
+
+/**
+ * Starts a Pomodoro Focus Sprint and schedules a one-shot MV3 alarm so completion
+ * rewards are granted reliably even if the popup is closed.
+ */
+export async function startFocusSession(durationMinutes: number): Promise<PetState> {
+  return enqueueMutation(async () => {
+    const now = Date.now();
+    const safeMinutes = Math.max(1, Math.min(120, Math.round(durationMinutes)));
+    const [state, tabs] = await Promise.all([loadPetState(), queryAllTabsSafely()]);
+    const endsAt = now + safeMinutes * 60 * 1000;
+
+    const session: FocusSession = {
+      durationMinutes: safeMinutes,
+      startedAt: now,
+      endsAt,
+      startTabCount: tabs.length,
+      tabsOpenedDuring: 0,
+    };
+
+    const nextState: PetState = {
+      ...state,
+      focusSession: session,
+      lastKnownTabCount: tabs.length,
+    };
+
+    await savePetState(nextState);
+    try {
+      if (chrome?.alarms) {
+        await chrome.alarms.clear(FOCUS_ALARM_NAME);
+        await chrome.alarms.create(FOCUS_ALARM_NAME, { when: endsAt });
+      }
+    } catch {
+      // UI polling fallback will still complete expired sessions
+    }
+
+    return nextState;
+  });
+}
+
+/**
+ * Cancels an active Pomodoro Focus Sprint without awarding completion rewards.
+ */
+export async function cancelFocusSession(): Promise<PetState> {
+  return enqueueMutation(async () => {
+    const state = await loadPetState();
+    const nextState: PetState = {
+      ...state,
+      focusSession: null,
+    };
+    await savePetState(nextState);
+    try {
+      if (chrome?.alarms) {
+        await chrome.alarms.clear(FOCUS_ALARM_NAME);
+      }
+    } catch {
+      // Ignore alarm clear errors
+    }
+    return nextState;
+  });
+}
+
+/**
+ * Completes an expired Pomodoro Focus Sprint, awarding Coins, XP, and HP
+ * (with a +25% Clean Focus Bonus if <= 2 new tabs were opened during the sprint).
+ */
+export async function completeFocusSession(now = Date.now()): Promise<FocusCompleteResult> {
+  return enqueueMutation(async () => {
+    const state = await loadPetState();
+    const session = state.focusSession;
+    if (!session || now < session.endsAt - 500) {
+      return {
+        completed: false,
+        cleanBonus: false,
+        coinsGained: 0,
+        xpGained: 0,
+        hpGained: 0,
+        state,
+      };
+    }
+
+    const preset =
+      FOCUS_PRESETS.find((p) => p.minutes === session.durationMinutes) ?? {
+        minutes: session.durationMinutes,
+        label: `${session.durationMinutes}m`,
+        coins: Math.max(15, session.durationMinutes * 3),
+        xp: Math.max(20, session.durationMinutes * 5),
+        hp: Math.min(35, Math.max(10, session.durationMinutes)),
+      };
+
+    const cleanBonus = session.tabsOpenedDuring <= 2;
+    const multiplier = cleanBonus ? 1.25 : 1;
+    const coinsGained = Math.round(preset.coins * multiplier);
+    const xpGained = Math.round(preset.xp * multiplier);
+    const nextHp = clampHp(state.hp + preset.hp);
+    const hpGained = nextHp - state.hp;
+
+    const nextState: PetState = {
+      ...state,
+      hp: nextHp,
+      xp: state.xp + xpGained,
+      coins: state.coins + coinsGained,
+      focusSession: null,
+      focusCompletedCount: state.focusCompletedCount + 1,
+    };
+
+    await savePetState(nextState);
+    await updateActionBadge(nextState.lastKnownTabCount, nextState.hp);
+    try {
+      if (chrome?.alarms) {
+        await chrome.alarms.clear(FOCUS_ALARM_NAME);
+      }
+    } catch {
+      // Ignore
+    }
+
+    return {
+      completed: true,
+      cleanBonus,
+      coinsGained,
+      xpGained,
+      hpGained,
+      state: nextState,
+    };
   });
 }
 
