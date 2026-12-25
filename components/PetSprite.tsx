@@ -26,6 +26,7 @@ export interface PetSpriteProps {
   customization?: Partial<PetCustomization>;
   customSprite?: string[];
   isFocusing?: boolean;
+  isSleeping?: boolean;
 }
 
 interface PaletteColors {
@@ -125,7 +126,11 @@ function buildSpeechLine(
   oldestTabTitle?: string | null,
   oldestTabAge?: string | null,
   isFocusing = false,
+  isSleeping = false,
 ): string {
+  if (isSleeping) {
+    return `Zzz… dreaming of 3 tidy tabs… (click ☀️ to wake me!)`;
+  }
   if (isFocusing) {
     return `🍅 Focus Mode ON! Deep work time — keep tabs steady for bonus 🪙 & XP!`;
   }
@@ -216,6 +221,17 @@ const SPRITE_KEYFRAMES = `
     22% { opacity: 1; transform: translate(2px, -8px) scale(1.15); }
     100% { opacity: 0; transform: translate(-3px, -36px) scale(0.9); }
   }
+  @keyframes tht-sleep-breathe {
+    0%, 100% { transform: scaleY(1) translateY(0); }
+    50% { transform: scaleY(0.95) translateY(1px); }
+  }
+  @keyframes tht-zzz-float {
+    0% { transform: translate(0, 1px); opacity: 0.35; }
+    50% { transform: translate(1px, -2px); opacity: 1; }
+    100% { transform: translate(2px, -4px); opacity: 0.2; }
+  }
+  .tht-anim-sleeping { animation: tht-sleep-breathe 2.6s ease-in-out infinite; transform-origin: center bottom; }
+  .tht-zzz { animation: tht-zzz-float 2s steps(4, end) infinite; }
   .tht-anim-happy { animation: tht-bounce 1.2s steps(4, end) infinite; }
   .tht-anim-sweating { animation: tht-sweat-body 0.8s steps(2, end) infinite; }
   .tht-anim-sick { animation: tht-wobble 1.6s steps(4, end) infinite; transform-origin: center bottom; }
@@ -1055,13 +1071,21 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
   customization,
   customSprite,
   isFocusing = false,
+  isSleeping = false,
 }) => {
   const avatar: PetAvatarId = customization?.avatar ?? 'classic';
   const accessory: PetAccessoryId = customization?.accessory ?? 'none';
   const palette: PetPaletteId = customization?.palette ?? 'default';
 
-  const animClass = `tht-anim-${mood}`;
-  const speech = buildSpeechLine(mood, tabCount, oldestTabTitle, oldestTabAge, isFocusing);
+  const animClass = isSleeping ? 'tht-anim-sleeping' : `tht-anim-${mood}`;
+  const speech = buildSpeechLine(
+    mood,
+    tabCount,
+    oldestTabTitle,
+    oldestTabAge,
+    isFocusing,
+    isSleeping,
+  );
   const { node: avatarNode, eyeY } = renderAvatarSprite(
     avatar,
     stage,
@@ -1206,17 +1230,40 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
           >
             {avatarNode}
             <AccessoryOverlay accessory={accessory} eyeY={eyeY} />
-            {isFocusing && accessory !== 'sunglasses' && accessory !== 'visor' && (
+            {isSleeping ? (
               <g>
-                {/* Pixel study glasses + glowing focus spark */}
-                <rect x="6" y={eyeY} width="4" height="2" fill="none" stroke="#38bdf8" strokeWidth="0.6" />
-                <rect x="12" y={eyeY} width="4" height="2" fill="none" stroke="#38bdf8" strokeWidth="0.6" />
-                <rect x="10" y={eyeY} width="2" height="1" fill="#38bdf8" />
-                <rect x="2" y="2" width="2" height="2" fill="#f43f5e" />
-                <rect x="3" y="1" width="1" height="1" fill="#4ade80" />
+                {/* Cozy blue & gold nightcap */}
+                <rect x="6" y="4" width="10" height="2" fill="#312e81" />
+                <rect x="7" y="3" width="8" height="1" fill="#4f46e5" />
+                <rect x="9" y="2" width="6" height="1" fill="#6366f1" />
+                <rect x="13" y="1" width="3" height="1" fill="#4f46e5" />
+                <rect x="16" y="2" width="2" height="2" fill="#f8fafc" />
+                <rect x="9" y="4" width="1" height="1" fill="#fde047" />
+                <rect x="12" y="3" width="1" height="1" fill="#fde047" />
+                {/* Animated floating Zzz pixels */}
+                <g className="tht-zzz">
+                  <rect x="17" y="5" width="3" height="1" fill="#93c5fd" />
+                  <rect x="18" y="6" width="1" height="1" fill="#93c5fd" />
+                  <rect x="17" y="7" width="3" height="1" fill="#93c5fd" />
+                  <rect x="19" y="1" width="2" height="1" fill="#c7d2fe" />
+                  <rect x="19" y="2" width="2" height="1" fill="#c7d2fe" />
+                </g>
               </g>
+            ) : (
+              <>
+                {isFocusing && accessory !== 'sunglasses' && accessory !== 'visor' && (
+                  <g>
+                    {/* Pixel study glasses + glowing focus spark */}
+                    <rect x="6" y={eyeY} width="4" height="2" fill="none" stroke="#38bdf8" strokeWidth="0.6" />
+                    <rect x="12" y={eyeY} width="4" height="2" fill="none" stroke="#38bdf8" strokeWidth="0.6" />
+                    <rect x="10" y={eyeY} width="2" height="1" fill="#38bdf8" />
+                    <rect x="2" y="2" width="2" height="2" fill="#f43f5e" />
+                    <rect x="3" y="1" width="1" height="1" fill="#4ade80" />
+                  </g>
+                )}
+                <MoodOverlay mood={mood} />
+              </>
             )}
-            <MoodOverlay mood={mood} />
           </svg>
         </div>
       </div>

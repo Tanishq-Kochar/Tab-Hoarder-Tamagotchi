@@ -34,10 +34,12 @@ import {
   getDailyRewardStatus,
   getOldestUntouchedTab,
   getStaleTabs,
+  isPetSleeping,
   loadPetState,
   purgeStaleTabs,
   saveCustomSprite,
   setCornerOverlayEnabled,
+  setSleepMode,
   setSoundEnabled,
   startFocusSession,
   summonBossBattle,
@@ -607,6 +609,21 @@ export default function App() {
     }
   };
 
+  const handleToggleSleep = async () => {
+    try {
+      const currentlySleeping = isPetSleeping(petState);
+      const updated = await setSleepMode(currentlySleeping ? 'awake' : 'sleeping');
+      setPetState(updated);
+      showToast(
+        currentlySleeping
+          ? `☀️ Good morning! ${updated.name} woke up!`
+          : `💤 Tucked ${updated.name} in! HP drain is halved while resting.`,
+      );
+    } catch {
+      showToast('Could not update sleep mode.');
+    }
+  };
+
   const handleUsePowerUp = async (kind: 'potion' | 'elixir') => {
     try {
       const result = await useHpPowerUp(kind);
@@ -649,6 +666,7 @@ export default function App() {
 
   const mood = computeMood(petState.hp, tabCount);
   const moodColor = MOOD_COLORS[mood];
+  const sleeping = isPetSleeping(petState);
   const evolution = computeEvolutionProgress(petState.xp);
   const levelInfo = computeLevelInfo(petState.xp);
   const dailyStatus = getDailyRewardStatus(petState);
@@ -696,6 +714,20 @@ export default function App() {
             </span>
           </div>
           <div className="hud-stats-right">
+            <button
+              type="button"
+              className={`guide-toggle-btn ${sleeping ? 'guide-active' : ''}`}
+              onClick={() => void handleToggleSleep()}
+              aria-label={sleeping ? 'Wake up pet' : 'Put pet to sleep (Night Mode)'}
+              aria-pressed={sleeping}
+              title={
+                sleeping
+                  ? 'Sleeping (50% less HP drain) — click to wake up ☀️'
+                  : 'Tuck in for Sleep / Night Mode 🌙 (auto 11 PM–7 AM)'
+              }
+            >
+              {sleeping ? '☀️' : '🌙'}
+            </button>
             <button
               type="button"
               className={`guide-toggle-btn ${activePanel === 'shop' ? 'guide-active' : ''} ${dailyStatus.canClaim ? 'shop-notify-btn' : ''}`}
@@ -1170,9 +1202,9 @@ export default function App() {
             style={{ background: activeTheme.background }}
           >
             <div className="stage-meta">
-              <span className="mood-pill" style={{ color: moodColor }}>
+              <span className="mood-pill" style={{ color: sleeping ? '#a5b4fc' : moodColor }}>
                 <span className="mood-dot" />
-                {MOOD_LABELS[mood]}
+                {sleeping ? '💤 SLEEPING' : MOOD_LABELS[mood]}
               </span>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                 <button
@@ -1203,6 +1235,7 @@ export default function App() {
                 customization={petState.customization}
                 customSprite={petState.customSprite}
                 isFocusing={Boolean(petState.focusSession)}
+                isSleeping={sleeping}
               />
             </div>
           </section>

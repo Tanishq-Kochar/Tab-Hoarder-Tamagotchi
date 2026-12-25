@@ -30,8 +30,10 @@ import {
   computeLevelInfo,
   computeMood,
   getDailyRewardStatus,
+  isPetSleeping,
   loadPetState,
   saveCustomSprite,
+  setSleepMode,
   startFocusSession,
   summonBossBattle,
   updatePetCustomization,
@@ -666,29 +668,35 @@ const CornerOverlay: React.FC = () => {
             'warn',
           );
         } else if (tabDelta > 0) {
-          triggerReaction();
-          const count = next.lastKnownTabCount;
-          if (next.focusSession) {
-            showNotice(
-              `🍅 Stay focused! (${next.focusSession.tabsOpenedDuring} new tabs opened)`,
-              'warn',
-            );
-          } else if (count > 40) {
-            showNotice(`SOS! ${count} tabs open! My RAM lungs!`, 'warn');
-          } else if (count >= 26) {
-            showNotice(`Oof… ${count} tabs open. Feeling feverish!`, 'warn');
-          } else if (count >= 16) {
-            showNotice(`Another tab? (${count} open) Getting warm…`, 'info');
+          if (isPetSleeping(next)) {
+            // Stay quiet while sleeping unless critical
           } else {
-            showNotice(`Ooh, new tab! (${count} open)`, 'info');
+            triggerReaction();
+            const count = next.lastKnownTabCount;
+            if (next.focusSession) {
+              showNotice(
+                `🍅 Stay focused! (${next.focusSession.tabsOpenedDuring} new tabs opened)`,
+                'warn',
+              );
+            } else if (count > 40) {
+              showNotice(`SOS! ${count} tabs open! My RAM lungs!`, 'warn');
+            } else if (count >= 26) {
+              showNotice(`Oof… ${count} tabs open. Feeling feverish!`, 'warn');
+            } else if (count >= 16) {
+              showNotice(`Another tab? (${count} open) Getting warm…`, 'info');
+            } else {
+              showNotice(`Ooh, new tab! (${count} open)`, 'info');
+            }
           }
         } else if (tabDelta < 0) {
-          triggerReaction();
-          const closed = Math.abs(tabDelta);
-          showNotice(
-            `Nice! Closed ${closed} ${closed === 1 ? 'tab' : 'tabs'} (${next.lastKnownTabCount} left)`,
-            'happy',
-          );
+          if (!isPetSleeping(next)) {
+            triggerReaction();
+            const closed = Math.abs(tabDelta);
+            showNotice(
+              `Nice! Closed ${closed} ${closed === 1 ? 'tab' : 'tabs'} (${next.lastKnownTabCount} left)`,
+              'happy',
+            );
+          }
         }
 
         if (next.hp >= OVERLAY_HP_THRESHOLD && prev.hp < OVERLAY_HP_THRESHOLD) {
@@ -923,6 +931,24 @@ const CornerOverlay: React.FC = () => {
     }
   };
 
+  const handleWidgetToggleSleep = async () => {
+    if (!petState) return;
+    try {
+      const currentlySleeping = isPetSleeping(petState);
+      const updated = await setSleepMode(currentlySleeping ? 'awake' : 'sleeping');
+      setPetState(updated);
+      triggerReaction();
+      showNotice(
+        currentlySleeping
+          ? `☀️ Good morning! ${updated.name} woke up!`
+          : `💤 Zzz… ${updated.name} is resting (50% less HP drain).`,
+        'info',
+      );
+    } catch {
+      showNotice('Could not update sleep mode.', 'warn');
+    }
+  };
+
   const handleWidgetUsePowerUp = async (kind: 'potion' | 'elixir') => {
     try {
       const res = await useHpPowerUp(kind);
@@ -954,7 +980,8 @@ const CornerOverlay: React.FC = () => {
   const levelInfo = computeLevelInfo(petState.xp);
   const dailyStatus = getDailyRewardStatus(petState);
   const stage = evolution.stage;
-  const accentColor = MOOD_COLORS[mood];
+  const sleeping = isPetSleeping(petState);
+  const accentColor = sleeping ? '#818cf8' : MOOD_COLORS[mood];
   const isFocusing = Boolean(petState.focusSession);
   const focusRemainingMs = petState.focusSession
     ? Math.max(0, petState.focusSession.endsAt - nowTs)
@@ -1039,6 +1066,7 @@ const CornerOverlay: React.FC = () => {
             customization={petState.customization}
             customSprite={petState.customSprite}
             isFocusing={isFocusing}
+            isSleeping={sleeping}
           />
           {isFocusing && (
             <span style={{ color: '#fda4af', fontVariantNumeric: 'tabular-nums' }}>
@@ -1240,6 +1268,23 @@ const CornerOverlay: React.FC = () => {
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+              <button
+                type="button"
+                className="tht-icon-btn"
+                onClick={() => void handleWidgetToggleSleep()}
+                title={
+                  sleeping
+                    ? 'Sleeping (50% less HP drain) — click to wake up ☀️'
+                    : 'Tuck in for Sleep / Night Mode 🌙'
+                }
+                aria-label={sleeping ? 'Wake up pet' : 'Put pet to sleep'}
+                style={{
+                  borderColor: sleeping ? '#818cf8' : '#334155',
+                  background: sleeping ? 'rgba(99, 102, 241, 0.25)' : '#131c2e',
+                }}
+              >
+                {sleeping ? '☀️' : '🌙'}
+              </button>
               <button
                 type="button"
                 className="tht-icon-btn"
@@ -2061,7 +2106,9 @@ const CornerOverlay: React.FC = () => {
                   gap: '6px',
                 }}
               >
-            <span style={{ color: accentColor, fontWeight: 800 }}>● {MOOD_LABELS[mood]}</span>
+            <span style={{ color: accentColor, fontWeight: 800 }}>
+              {sleeping ? '💤 SLEEPING' : `● ${MOOD_LABELS[mood]}`}
+            </span>
             <span>
               {tabCount}T · ★{petState.xp} · 🪙{petState.coins} · 🔥{petState.streakDays}d
             </span>
@@ -2656,6 +2703,7 @@ const CornerOverlay: React.FC = () => {
             customization={petState.customization}
             customSprite={petState.customSprite}
             isFocusing={isFocusing}
+            isSleeping={sleeping}
           />
 
           {/* Live Pomodoro countdown chip on the floating bubble */}

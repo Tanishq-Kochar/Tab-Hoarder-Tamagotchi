@@ -1,5 +1,7 @@
 export type PetMood = 'happy' | 'sweating' | 'sick' | 'critical';
 
+export type SleepMode = 'auto' | 'awake' | 'sleeping';
+
 export type EvolutionStage =
   | 'Pixel Egg'
   | 'Sproutling'
@@ -295,6 +297,7 @@ export interface PetState {
   activeBoss: BossBattle | null;
   lastDailyBossDate: string | null;
   bossesDefeatedCount: number;
+  sleepMode: SleepMode;
 }
 
 export interface StaleTabInfo {
@@ -611,7 +614,19 @@ export function createDefaultPetState(now = Date.now()): PetState {
     activeBoss: null,
     lastDailyBossDate: null,
     bossesDefeatedCount: 0,
+    sleepMode: 'auto',
   };
+}
+
+/**
+ * Returns true when Tabby is sleeping (either manually tucked in, or automatically
+ * during late-night hours 23:00–06:59 local time when `sleepMode === 'auto'`).
+ */
+export function isPetSleeping(state: Pick<PetState, 'sleepMode'>, now = Date.now()): boolean {
+  if (state.sleepMode === 'sleeping') return true;
+  if (state.sleepMode === 'awake') return false;
+  const hour = new Date(now).getHours();
+  return hour >= 23 || hour < 7;
 }
 
 /**
@@ -1330,6 +1345,10 @@ export async function loadPetState(): Promise<PetState> {
       typeof raw.bossesDefeatedCount === 'number' && Number.isFinite(raw.bossesDefeatedCount)
         ? Math.max(0, Math.floor(raw.bossesDefeatedCount))
         : 0,
+    sleepMode:
+      raw.sleepMode === 'auto' || raw.sleepMode === 'awake' || raw.sleepMode === 'sleeping'
+        ? raw.sleepMode
+        : 'auto',
   };
 }
 
@@ -1443,7 +1462,10 @@ export async function runHealthTick(): Promise<PetState> {
     const [state, tabs] = await Promise.all([loadPetState(), queryAllTabsSafely()]);
     const openTabCount = tabs.length;
 
-    const { hpDelta, xpDelta } = getTickDeltas(openTabCount);
+    const { hpDelta: rawHpDelta, xpDelta } = getTickDeltas(openTabCount);
+    const sleeping = isPetSleeping(state, now);
+    // While resting in Sleep / Night Mode, negative HP drain is halved
+    const hpDelta = sleeping && rawHpDelta < 0 ? Math.ceil(rawHpDelta / 2) : rawHpDelta;
     const nextHp = clampHp(state.hp + hpDelta);
     const nextXp = Math.max(0, state.xp + xpDelta);
     const coinsDelta = openTabCount <= 10 ? COINS_PER_HEALTHY_TICK : 0;
@@ -2439,6 +2461,21 @@ export async function summonBossBattle(): Promise<PetState> {
     const nextState: PetState = {
       ...state,
       activeBoss: createBossEncounter('manual', state.bossesDefeatedCount, now),
+    };
+    await savePetState(nextState);
+    return nextState;
+  });
+}
+
+/**
+ * Updates Tabby's Sleep / Night Mode (`'auto'`, `'awake'`, or `'sleeping'`).
+ */
+export async function setSleepMode(mode: SleepMode): Promise<PetState> {
+  return enqueueMutation(async () => {
+    const state = await loadPetState();
+    const nextState: PetState = {
+      ...state,
+      sleepMode: mode,
     };
     await savePetState(nextState);
     return nextState;

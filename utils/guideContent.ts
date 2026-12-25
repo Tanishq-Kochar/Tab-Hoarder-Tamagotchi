@@ -82,6 +82,13 @@ export const SITUATION_PLAYBOOK: GuideItem[] = [
     detail: `Tabby never dies permanently! Use a reserved 🧪 HP Potion (+35 HP) or 💖 Full Elixir for instant heal, or Zap/Purge/Tidy and keep ≤10 tabs (+4 HP & +5 🪙 / ${TICK_PERIOD_MINUTES}m).`,
   },
   {
+    badge: '💤 SLEEP',
+    tone: 'cyan',
+    title: 'Night Mode (11 PM–7 AM) & Manual Sleep (🌙)',
+    detail:
+      'Tabby puts on a cozy nightcap with floating Zzz at night or when you click 🌙. While sleeping, HP drain from extra tabs is cut in half and popups stay quiet!',
+  },
+  {
     badge: '👾 BOSSES',
     tone: 'red',
     title: 'Defeat Tabzilla & RAM Monster for Big Chests!',
