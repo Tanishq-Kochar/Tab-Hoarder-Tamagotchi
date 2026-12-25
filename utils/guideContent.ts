@@ -82,6 +82,13 @@ export const SITUATION_PLAYBOOK: GuideItem[] = [
     detail: `Tabby never dies permanently! Use a reserved 🧪 HP Potion (+35 HP) or 💖 Full Elixir for instant heal, or Zap/Purge/Tidy and keep ≤10 tabs (+4 HP & +5 🪙 / ${TICK_PERIOD_MINUTES}m).`,
   },
   {
+    badge: '👾 BOSSES',
+    tone: 'red',
+    title: 'Defeat Tabzilla & RAM Monster for Big Chests!',
+    detail:
+      'A pixel boss spawns once daily or at 30+ tabs (or click Summon). Deal damage by closing tabs (-10), Zapping Dupes (-20), Purging 48h+ (-25), or Tidying Domains (-30) to win Coins, XP & HP Potions!',
+  },
+  {
     badge: '🍅 FOCUS',
     tone: 'purple',
     title: 'Pomodoro Focus Sprints (+25% Clean Bonus!)',

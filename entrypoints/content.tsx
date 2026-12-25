@@ -2,7 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { PetSprite, type FeedBurstEvent } from '../components/PetSprite';
 import { CustomPetDesigner } from '../components/CustomPetDesigner';
+import { BossSprite } from '../components/BossSprite';
 import {
+  BOSS_DMG_CLOSE_TAB,
+  BOSS_DMG_PURGE_STALE,
+  BOSS_DMG_TIDY_DOMAIN,
+  BOSS_DMG_ZAP_DUPE,
   CUSTOM_DESIGNER_MIN_LEVEL,
   DAILY_REWARD_TIERS,
   FOCUS_PRESETS,
@@ -28,6 +33,7 @@ import {
   loadPetState,
   saveCustomSprite,
   startFocusSession,
+  summonBossBattle,
   updatePetCustomization,
   useHpPowerUp,
   type CryoVaultEntry,
@@ -599,7 +605,32 @@ const CornerOverlay: React.FC = () => {
         const hpDelta = next.hp - prev.hp;
         const tabDelta = next.lastKnownTabCount - prev.lastKnownTabCount;
 
-        if (next.focusCompletedCount > prev.focusCompletedCount) {
+        if (next.bossesDefeatedCount > prev.bossesDefeatedCount) {
+          triggerReaction();
+          triggerBurst('🏆 BOSS KO!');
+          showNotice(
+            `🏆 Boss defeated! Claimed the Boss Chest (+🪙, +XP, +🧪)!`,
+            'happy',
+          );
+        } else if (!prev.activeBoss && next.activeBoss) {
+          triggerReaction();
+          showNotice(
+            `👾 ${next.activeBoss.name} appeared (${next.activeBoss.maxHp} HP)! Close/Zap/Purge tabs to defeat it!`,
+            'warn',
+          );
+        } else if (
+          prev.activeBoss &&
+          next.activeBoss &&
+          next.activeBoss.hp < prev.activeBoss.hp
+        ) {
+          const dmg = prev.activeBoss.hp - next.activeBoss.hp;
+          triggerReaction();
+          triggerBurst(`⚔ -${dmg}`);
+          showNotice(
+            `⚔ Dealt ${dmg} DMG to ${next.activeBoss.name}! (${next.activeBoss.hp}/${next.activeBoss.maxHp} HP left)`,
+            'happy',
+          );
+        } else if (next.focusCompletedCount > prev.focusCompletedCount) {
           triggerReaction();
           triggerBurst('🍅 DONE!');
           showNotice(`🍅 Focus Sprint complete! Nice deep work!`, 'happy');
@@ -873,6 +904,22 @@ const CornerOverlay: React.FC = () => {
       showNotice('Focus Sprint stopped.', 'info');
     } catch {
       showNotice('Could not stop Focus Sprint.', 'warn');
+    }
+  };
+
+  const handleWidgetSummonBoss = async () => {
+    try {
+      const updated = await summonBossBattle();
+      setPetState(updated);
+      if (updated.activeBoss) {
+        triggerReaction();
+        showNotice(
+          `👾 ${updated.activeBoss.name} appeared! Close/Zap/Purge/Tidy to attack!`,
+          'warn',
+        );
+      }
+    } catch {
+      showNotice('Could not summon boss right now.', 'warn');
     }
   };
 
@@ -2073,6 +2120,115 @@ const CornerOverlay: React.FC = () => {
             )}
           </div>
 
+          {/* Boss Battle Card inside PiP Panel */}
+          {petState.activeBoss ? (
+            <div
+              style={{
+                padding: '8px 10px',
+                borderRadius: '8px',
+                background: 'linear-gradient(180deg, rgba(127, 29, 29, 0.35) 0%, #0f172a 100%)',
+                border: '1.5px solid #ef4444',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div
+                  style={{
+                    flexShrink: 0,
+                    width: '40px',
+                    height: '40px',
+                    borderRadius: '6px',
+                    background: '#0b0f1a',
+                    border: '1px solid rgba(239, 68, 68, 0.5)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <BossSprite bossId={petState.activeBoss.id} size={34} />
+                </div>
+                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: '12px',
+                      fontWeight: 800,
+                      color: '#fecaca',
+                    }}
+                  >
+                    <span>👾 {petState.activeBoss.name}</span>
+                    <span>
+                      {petState.activeBoss.hp}/{petState.activeBoss.maxHp}
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      height: '7px',
+                      background: '#0b0f1a',
+                      borderRadius: '999px',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${Math.round((petState.activeBoss.hp / petState.activeBoss.maxHp) * 100)}%`,
+                        height: '100%',
+                        background: 'linear-gradient(90deg, #dc2626, #f97316)',
+                        transition: 'width 200ms ease',
+                      }}
+                    />
+                  </div>
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#fde047' }}>
+                    🎁 +{petState.activeBoss.rewardCoins}🪙 +{petState.activeBoss.rewardXp}XP +
+                    {petState.activeBoss.rewardPotions}🧪
+                  </div>
+                </div>
+              </div>
+              <div style={{ fontSize: '10.5px', color: '#cbd5e1' }}>
+                ⚔ Close (-{BOSS_DMG_CLOSE_TAB}) · Zap (-{BOSS_DMG_ZAP_DUPE}) · Purge (-
+                {BOSS_DMG_PURGE_STALE}) · Tidy (-{BOSS_DMG_TIDY_DOMAIN})
+              </div>
+            </div>
+          ) : (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '6px 9px',
+                borderRadius: '7px',
+                background: '#0f172a',
+                border: '1px solid #1e293b',
+                fontSize: '12px',
+                fontWeight: 700,
+                color: '#cbd5e1',
+              }}
+            >
+              <span>🏆 Bosses Slain: {petState.bossesDefeatedCount}</span>
+              <button
+                type="button"
+                className="tht-mini-btn"
+                onClick={() => void handleWidgetSummonBoss()}
+                style={{
+                  padding: '4px 9px',
+                  borderRadius: '5px',
+                  border: '1px solid #ef4444',
+                  background: 'rgba(239, 68, 68, 0.16)',
+                  color: '#fecaca',
+                  fontFamily: 'inherit',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                ⚔ Summon
+              </button>
+            </div>
+          )}
+
           {/* Pomodoro Focus Sprint Widget Card */}
           <div
             style={{
@@ -2524,6 +2680,30 @@ const CornerOverlay: React.FC = () => {
               }}
             >
               🍅 {formatCountdown(focusRemainingMs)}
+            </span>
+          )}
+
+          {/* Active Boss indicator badge on floating bubble */}
+          {petState.activeBoss && (
+            <span
+              title={`Boss Active: ${petState.activeBoss.name} (${petState.activeBoss.hp}/${petState.activeBoss.maxHp} HP)`}
+              style={{
+                position: 'absolute',
+                top: '-4px',
+                left: '-4px',
+                width: '22px',
+                height: '22px',
+                borderRadius: '999px',
+                background: '#dc2626',
+                color: '#ffffff',
+                fontSize: '12px',
+                lineHeight: '22px',
+                textAlign: 'center',
+                border: '1.5px solid #0b0f1a',
+                boxShadow: '0 2px 6px rgba(0, 0, 0, 0.5)',
+              }}
+            >
+              👾
             </span>
           )}
 

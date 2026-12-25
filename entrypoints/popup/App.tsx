@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PetSprite, type FeedBurstEvent } from '../../components/PetSprite';
 import { CustomPetDesigner } from '../../components/CustomPetDesigner';
+import { BossSprite } from '../../components/BossSprite';
 import {
+  BOSS_DMG_CLOSE_TAB,
+  BOSS_DMG_PURGE_STALE,
+  BOSS_DMG_TIDY_DOMAIN,
+  BOSS_DMG_ZAP_DUPE,
   CUSTOM_DESIGNER_MIN_LEVEL,
   DAILY_REWARD_TIERS,
   FOCUS_PRESETS,
@@ -35,6 +40,7 @@ import {
   setCornerOverlayEnabled,
   setSoundEnabled,
   startFocusSession,
+  summonBossBattle,
   syncTabsAndBadge,
   updatePetCustomization,
   useHpPowerUp,
@@ -585,6 +591,19 @@ export default function App() {
       showToast('Focus Sprint stopped.');
     } catch {
       showToast('Could not stop Focus Sprint.');
+    }
+  };
+
+  const handleSummonBoss = async () => {
+    try {
+      const updated = await summonBossBattle();
+      setPetState(updated);
+      if (updated.activeBoss) {
+        playLaserZap(updated.soundEnabled);
+        showToast(`👾 ${updated.activeBoss.name} appeared! Close/Zap/Purge/Tidy to deal damage!`);
+      }
+    } catch {
+      showToast('Could not summon boss right now.');
     }
   };
 
@@ -1226,6 +1245,52 @@ export default function App() {
           </div>
         )}
       </section>
+
+      {/* Boss Battle Encounter Panel */}
+      {petState.activeBoss ? (
+        <section className="boss-panel" aria-label="Active Boss Battle">
+          <div className="boss-top-row">
+            <div className="boss-avatar-box">
+              <BossSprite bossId={petState.activeBoss.id} size={42} />
+            </div>
+            <div className="boss-info">
+              <div className="boss-title-row">
+                <span className="boss-name">👾 {petState.activeBoss.name}</span>
+                <span className="boss-hp-text">
+                  {petState.activeBoss.hp} / {petState.activeBoss.maxHp} HP
+                </span>
+              </div>
+              <div className="boss-hp-track">
+                <div
+                  className="boss-hp-fill"
+                  style={{
+                    width: `${Math.round((petState.activeBoss.hp / petState.activeBoss.maxHp) * 100)}%`,
+                  }}
+                />
+              </div>
+              <div className="boss-loot-row">
+                🎁 Chest: +{petState.activeBoss.rewardCoins}🪙 +{petState.activeBoss.rewardXp}XP +
+                {petState.activeBoss.rewardPotions}🧪
+              </div>
+            </div>
+          </div>
+          <div className="boss-dmg-hint">
+            ⚔ Close tab (-{BOSS_DMG_CLOSE_TAB}) · Zap (-{BOSS_DMG_ZAP_DUPE}) · Purge (-
+            {BOSS_DMG_PURGE_STALE}) · Tidy (-{BOSS_DMG_TIDY_DOMAIN})
+          </div>
+        </section>
+      ) : (
+        <div className="boss-idle-row">
+          <span>🏆 Bosses Slain: {petState.bossesDefeatedCount}</span>
+          <button
+            type="button"
+            className="boss-summon-btn"
+            onClick={() => void handleSummonBoss()}
+          >
+            ⚔ Summon Boss
+          </button>
+        </div>
+      )}
 
       {/* Pomodoro Focus Sprint Panel */}
       <section className="focus-panel" aria-label="Pomodoro Focus Mode">

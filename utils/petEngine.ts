@@ -292,6 +292,9 @@ export interface PetState {
   lastDailyClaimDate: string | null;
   focusSession: FocusSession | null;
   focusCompletedCount: number;
+  activeBoss: BossBattle | null;
+  lastDailyBossDate: string | null;
+  bossesDefeatedCount: number;
 }
 
 export interface StaleTabInfo {
@@ -440,6 +443,62 @@ export interface ShopPurchaseResult {
   state: PetState;
 }
 
+export const BOSS_TAB_OVERLOAD_THRESHOLD = 30;
+export const BOSS_DMG_CLOSE_TAB = 10;
+export const BOSS_DMG_ZAP_DUPE = 20;
+export const BOSS_DMG_PURGE_STALE = 25;
+export const BOSS_DMG_TIDY_DOMAIN = 30;
+
+export type BossId = 'tabzilla' | 'ram_monster' | 'hoard_hydra';
+
+export interface BossDefinition {
+  id: BossId;
+  name: string;
+  maxHp: number;
+  rewardCoins: number;
+  rewardXp: number;
+  rewardPotions: number;
+}
+
+export const BOSS_ROSTER: BossDefinition[] = [
+  {
+    id: 'tabzilla',
+    name: 'Tabzilla',
+    maxHp: 100,
+    rewardCoins: 120,
+    rewardXp: 150,
+    rewardPotions: 1,
+  },
+  {
+    id: 'ram_monster',
+    name: 'RAM Monster',
+    maxHp: 120,
+    rewardCoins: 150,
+    rewardXp: 180,
+    rewardPotions: 1,
+  },
+  {
+    id: 'hoard_hydra',
+    name: 'Hoard Hydra',
+    maxHp: 150,
+    rewardCoins: 200,
+    rewardXp: 240,
+    rewardPotions: 2,
+  },
+];
+
+export interface BossBattle {
+  id: BossId;
+  name: string;
+  hp: number;
+  maxHp: number;
+  rewardCoins: number;
+  rewardXp: number;
+  rewardPotions: number;
+  spawnedAt: number;
+  reason: 'daily' | 'tab_overload' | 'manual';
+}
+
 export interface FocusPreset {
   minutes: number;
   label: string;
@@ -549,6 +608,9 @@ export function createDefaultPetState(now = Date.now()): PetState {
     lastDailyClaimDate: null,
     focusSession: null,
     focusCompletedCount: 0,
+    activeBoss: null,
+    lastDailyBossDate: null,
+    bossesDefeatedCount: 0,
   };
 }
 
@@ -987,6 +1049,121 @@ function sanitizeCustomSprite(raw: unknown): string[] {
   return raw.map((cell) => (typeof cell === 'string' && hexPattern.test(cell) ? cell : ''));
 }
 
+const VALID_BOSS_IDS = new Set<string>(BOSS_ROSTER.map((b) => b.id));
+
+function sanitizeBossBattle(raw: unknown): BossBattle | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Partial<BossBattle>;
+  if (
+    typeof obj.id !== 'string' ||
+    !VALID_BOSS_IDS.has(obj.id) ||
+    typeof obj.maxHp !== 'number' ||
+    !Number.isFinite(obj.maxHp) ||
+    obj.maxHp <= 0
+  ) {
+    return null;
+  }
+  const maxHp = Math.round(obj.maxHp);
+  const hp =
+    typeof obj.hp === 'number' && Number.isFinite(obj.hp)
+      ? Math.max(1, Math.min(maxHp, Math.round(obj.hp)))
+      : maxHp;
+  const fallbackDef = BOSS_ROSTER.find((b) => b.id === obj.id) ?? BOSS_ROSTER[0]!;
+  return {
+    id: obj.id as BossId,
+    name: typeof obj.name === 'string' && obj.name.trim() ? obj.name : fallbackDef.name,
+    hp,
+    maxHp,
+    rewardCoins:
+      typeof obj.rewardCoins === 'number' && Number.isFinite(obj.rewardCoins)
+        ? Math.max(0, Math.round(obj.rewardCoins))
+        : fallbackDef.rewardCoins,
+    rewardXp:
+      typeof obj.rewardXp === 'number' && Number.isFinite(obj.rewardXp)
+        ? Math.max(0, Math.round(obj.rewardXp))
+        : fallbackDef.rewardXp,
+    rewardPotions:
+      typeof obj.rewardPotions === 'number' && Number.isFinite(obj.rewardPotions)
+        ? Math.max(0, Math.round(obj.rewardPotions))
+        : fallbackDef.rewardPotions,
+    spawnedAt:
+      typeof obj.spawnedAt === 'number' && Number.isFinite(obj.spawnedAt)
+        ? obj.spawnedAt
+        : Date.now(),
+    reason:
+      obj.reason === 'daily' || obj.reason === 'tab_overload' || obj.reason === 'manual'
+        ? obj.reason
+        : 'daily',
+  };
+}
+
+function createBossEncounter(
+  reason: BossBattle['reason'],
+  bossesDefeatedCount: number,
+  now: number,
+): BossBattle {
+  const def =
+    reason === 'tab_overload'
+      ? (BOSS_ROSTER.find((b) => b.id === 'ram_monster') ?? BOSS_ROSTER[1]!)
+      : (BOSS_ROSTER[bossesDefeatedCount % BOSS_ROSTER.length] ?? BOSS_ROSTER[0]!);
+  return {
+    id: def.id,
+    name: def.name,
+    hp: def.maxHp,
+    maxHp: def.maxHp,
+    rewardCoins: def.rewardCoins,
+    rewardXp: def.rewardXp,
+    rewardPotions: def.rewardPotions,
+    spawnedAt: now,
+    reason,
+  };
+}
+
+function applyBossDamageToState(state: PetState, damage: number, now: number): PetState {
+  if (!state.activeBoss || damage <= 0) return state;
+  const nextHp = state.activeBoss.hp - Math.round(damage);
+  if (nextHp > 0) {
+    return {
+      ...state,
+      activeBoss: {
+        ...state.activeBoss,
+        hp: nextHp,
+      },
+    };
+  }
+
+  // Boss defeated! Award Boss Chest (coins, XP, HP potions)
+  const defeated = state.activeBoss;
+  return {
+    ...state,
+    coins: state.coins + defeated.rewardCoins,
+    xp: state.xp + defeated.rewardXp,
+    hpPotions: state.hpPotions + defeated.rewardPotions,
+    activeBoss: null,
+    lastDailyBossDate: formatLocalDateKey(now),
+    bossesDefeatedCount: state.bossesDefeatedCount + 1,
+  };
+}
+
+function maybeSpawnBoss(state: PetState, openTabCount: number, now: number): PetState {
+  if (state.activeBoss) return state;
+  const today = formatLocalDateKey(now);
+  if (openTabCount >= BOSS_TAB_OVERLOAD_THRESHOLD) {
+    return {
+      ...state,
+      activeBoss: createBossEncounter('tab_overload', state.bossesDefeatedCount, now),
+    };
+  }
+  if (state.lastDailyBossDate !== today) {
+    return {
+      ...state,
+      activeBoss: createBossEncounter('daily', state.bossesDefeatedCount, now),
+      lastDailyBossDate: today,
+    };
+  }
+  return state;
+}
+
 function sanitizeFocusSession(raw: unknown): FocusSession | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Partial<FocusSession>;
@@ -1146,6 +1323,13 @@ export async function loadPetState(): Promise<PetState> {
       typeof raw.focusCompletedCount === 'number' && Number.isFinite(raw.focusCompletedCount)
         ? Math.max(0, Math.floor(raw.focusCompletedCount))
         : 0,
+    activeBoss: sanitizeBossBattle(raw.activeBoss),
+    lastDailyBossDate:
+      typeof raw.lastDailyBossDate === 'string' ? raw.lastDailyBossDate : null,
+    bossesDefeatedCount:
+      typeof raw.bossesDefeatedCount === 'number' && Number.isFinite(raw.bossesDefeatedCount)
+        ? Math.max(0, Math.floor(raw.bossesDefeatedCount))
+        : 0,
   };
 }
 
@@ -1228,7 +1412,7 @@ export async function syncTabsAndBadge(
       };
     }
 
-    const nextState: PetState = {
+    let nextState: PetState = {
       ...state,
       ...streak,
       tabLastActive: nextTabLastActive,
@@ -1236,6 +1420,12 @@ export async function syncTabsAndBadge(
       duplicateCount,
       focusSession: nextFocusSession,
     };
+
+    if (options.removedTabId !== undefined && nextState.activeBoss) {
+      nextState = applyBossDamageToState(nextState, BOSS_DMG_CLOSE_TAB, now);
+    } else {
+      nextState = maybeSpawnBoss(nextState, openTabCount, now);
+    }
 
     await savePetState(nextState);
     await updateActionBadge(openTabCount, nextState.hp);
@@ -1271,17 +1461,21 @@ export async function runHealthTick(): Promise<PetState> {
 
     const duplicateCount = countDuplicateTabs(tabs, nextTabLastActive, now);
 
-    const nextState: PetState = {
-      ...state,
-      hp: nextHp,
-      xp: nextXp,
-      coins: nextCoins,
-      ...streak,
-      tabLastActive: nextTabLastActive,
-      lastTick: now,
-      lastKnownTabCount: openTabCount,
-      duplicateCount,
-    };
+    const nextState = maybeSpawnBoss(
+      {
+        ...state,
+        hp: nextHp,
+        xp: nextXp,
+        coins: nextCoins,
+        ...streak,
+        tabLastActive: nextTabLastActive,
+        lastTick: now,
+        lastKnownTabCount: openTabCount,
+        duplicateCount,
+      },
+      openTabCount,
+      now,
+    );
 
     await savePetState(nextState);
     await updateActionBadge(openTabCount, nextState.hp);
@@ -1345,7 +1539,7 @@ export async function purgeStaleTabs(): Promise<PurgeResult> {
 
     const streak = updateStreakForTabCount(state, remainingTabs.length, now);
     const duplicateCount = countDuplicateTabs(remainingTabs, nextTabLastActive, now);
-    const nextState: PetState = {
+    let nextState: PetState = {
       ...state,
       hp: nextHp,
       xp: nextXp,
@@ -1356,6 +1550,10 @@ export async function purgeStaleTabs(): Promise<PurgeResult> {
       duplicateCount,
       cryoVault: nextCryoVault,
     };
+
+    if (closedCount > 0 && nextState.activeBoss) {
+      nextState = applyBossDamageToState(nextState, closedCount * BOSS_DMG_PURGE_STALE, now);
+    }
 
     await savePetState(nextState);
     await updateActionBadge(remainingTabs.length, nextState.hp);
@@ -1423,7 +1621,7 @@ export async function closeSingleStaleTab(tabId: number): Promise<PurgeResult> {
 
     const streak = updateStreakForTabCount(state, remainingTabs.length, now);
     const duplicateCount = countDuplicateTabs(remainingTabs, nextTabLastActive, now);
-    const nextState: PetState = {
+    let nextState: PetState = {
       ...state,
       hp: nextHp,
       xp: nextXp,
@@ -1434,6 +1632,14 @@ export async function closeSingleStaleTab(tabId: number): Promise<PurgeResult> {
       duplicateCount,
       cryoVault: nextCryoVault,
     };
+
+    if (removed && nextState.activeBoss) {
+      nextState = applyBossDamageToState(
+        nextState,
+        wasStale ? BOSS_DMG_PURGE_STALE : BOSS_DMG_CLOSE_TAB,
+        now,
+      );
+    }
 
     await savePetState(nextState);
     await updateActionBadge(remainingTabs.length, nextState.hp);
@@ -1557,7 +1763,7 @@ export async function zapDuplicateTabs(): Promise<ZapResult> {
 
     const streak = updateStreakForTabCount(state, remainingTabs.length, now);
     const duplicateCount = countDuplicateTabs(remainingTabs, nextTabLastActive, now);
-    const nextState: PetState = {
+    let nextState: PetState = {
       ...state,
       hp: nextHp,
       xp: nextXp,
@@ -1567,6 +1773,10 @@ export async function zapDuplicateTabs(): Promise<ZapResult> {
       lastKnownTabCount: remainingTabs.length,
       duplicateCount,
     };
+
+    if (zappedCount > 0 && nextState.activeBoss) {
+      nextState = applyBossDamageToState(nextState, zappedCount * BOSS_DMG_ZAP_DUPE, now);
+    }
 
     await savePetState(nextState);
     await updateActionBadge(remainingTabs.length, nextState.hp);
@@ -1725,7 +1935,7 @@ export async function groupTabsByDomain(): Promise<GroupByDomainResult> {
     const streak = updateStreakForTabCount(state, allTabs.length, now);
     const duplicateCount = countDuplicateTabs(allTabs, nextTabLastActive, now);
 
-    const nextState: PetState = {
+    let nextState: PetState = {
       ...state,
       hp: nextHp,
       xp: nextXp,
@@ -1735,6 +1945,10 @@ export async function groupTabsByDomain(): Promise<GroupByDomainResult> {
       lastKnownTabCount: allTabs.length,
       duplicateCount,
     };
+
+    if (groupsCreated > 0 && nextState.activeBoss) {
+      nextState = applyBossDamageToState(nextState, BOSS_DMG_TIDY_DOMAIN, now);
+    }
 
     await savePetState(nextState);
     await updateActionBadge(allTabs.length, nextState.hp);
@@ -2211,6 +2425,23 @@ export async function completeFocusSession(now = Date.now()): Promise<FocusCompl
       hpGained,
       state: nextState,
     };
+  });
+}
+
+/**
+ * Manually summons a Boss Battle encounter when no boss is currently active.
+ */
+export async function summonBossBattle(): Promise<PetState> {
+  return enqueueMutation(async () => {
+    const now = Date.now();
+    const state = await loadPetState();
+    if (state.activeBoss) return state;
+    const nextState: PetState = {
+      ...state,
+      activeBoss: createBossEncounter('manual', state.bossesDefeatedCount, now),
+    };
+    await savePetState(nextState);
+    return nextState;
   });
 }
 
