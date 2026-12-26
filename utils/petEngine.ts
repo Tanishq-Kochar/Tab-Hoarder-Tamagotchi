@@ -299,6 +299,8 @@ export interface PetState {
   bossesDefeatedCount: number;
   sleepMode: SleepMode;
   workspaces: TabWorkspace[];
+  autoZapDuplicates: boolean;
+  autoSnooze72h: boolean;
 }
 
 export interface StaleTabInfo {
@@ -353,6 +355,7 @@ export const ALARM_NAME = 'pet-health-tick';
 export const FOCUS_ALARM_NAME = 'pet-focus-complete';
 export const TICK_PERIOD_MINUTES = 15;
 export const STALE_THRESHOLD_MS = 48 * 60 * 60 * 1000; // 48 hours
+export const AUTO_SNOOZE_THRESHOLD_MS = 72 * 60 * 60 * 1000; // 72 hours
 export const LOW_TAB_STREAK_LIMIT = 15;
 export const HP_PER_PURGED_TAB = 5;
 export const XP_PER_PURGED_TAB = 15;
@@ -647,6 +650,8 @@ export function createDefaultPetState(now = Date.now()): PetState {
     bossesDefeatedCount: 0,
     sleepMode: 'auto',
     workspaces: [],
+    autoZapDuplicates: false,
+    autoSnooze72h: false,
   };
 }
 
@@ -1415,6 +1420,10 @@ export async function loadPetState(): Promise<PetState> {
         ? raw.sleepMode
         : 'auto',
     workspaces: sanitizeWorkspaces(raw.workspaces),
+    autoZapDuplicates:
+      typeof raw.autoZapDuplicates === 'boolean' ? raw.autoZapDuplicates : false,
+    autoSnooze72h:
+      typeof raw.autoSnooze72h === 'boolean' ? raw.autoSnooze72h : false,
   };
 }
 
@@ -1568,6 +1577,15 @@ export async function runHealthTick(): Promise<PetState> {
     await savePetState(nextState);
     await updateActionBadge(openTabCount, nextState.hp);
     return nextState;
+  }).then(async (tickedState) => {
+    // Run opt-in automation rules after the tick completes cleanly
+    if (tickedState.autoZapDuplicates) {
+      await autoZapWebDuplicatesIfEnabled();
+    }
+    if (tickedState.autoSnooze72h) {
+      await autoSnooze72hTabsIfEnabled();
+    }
+    return loadPetState();
   });
 }
 
@@ -2722,6 +2740,165 @@ export async function deleteWorkspace(workspaceId: string): Promise<PetState> {
     };
     await savePetState(nextState);
     return nextState;
+  });
+}
+
+/**
+ * Updates opt-in automation toggles (`autoZapDuplicates`, `autoSnooze72h`).
+ */
+export async function setAutomationRules(patch: {
+  autoZapDuplicates?: boolean;
+  autoSnooze72h?: boolean;
+}): Promise<PetState> {
+  return enqueueMutation(async () => {
+    const state = await loadPetState();
+    const nextState: PetState = {
+      ...state,
+      ...(patch.autoZapDuplicates !== undefined
+        ? { autoZapDuplicates: patch.autoZapDuplicates }
+        : {}),
+      ...(patch.autoSnooze72h !== undefined ? { autoSnooze72h: patch.autoSnooze72h } : {}),
+    };
+    await savePetState(nextState);
+    return nextState;
+  });
+}
+
+/**
+ * Automatically zaps duplicate HTTP(S) tabs when `autoZapDuplicates` is enabled.
+ * Skips internal browser pages (e.g. `chrome://newtab`) so opening blank tabs is never interrupted.
+ */
+export async function autoZapWebDuplicatesIfEnabled(): Promise<ZapResult | null> {
+  return enqueueMutation(async () => {
+    const now = Date.now();
+    const [state, allTabs] = await Promise.all([loadPetState(), queryAllTabsSafely()]);
+    if (!state.autoZapDuplicates) return null;
+
+    const webTabs = allTabs.filter(
+      (t) =>
+        typeof t.url === 'string' &&
+        (t.url.startsWith('http://') || t.url.startsWith('https://')),
+    );
+    const duplicateIds = findDuplicateTabIds(webTabs, state.tabLastActive, now);
+    if (duplicateIds.length === 0) return null;
+
+    const zappedIds = await removeTabsSafely(duplicateIds);
+    if (zappedIds.length === 0) return null;
+
+    const remainingTabs = await queryAllTabsSafely();
+    const zappedCount = zappedIds.length;
+    const nextHp = clampHp(state.hp + zappedCount * HP_PER_ZAPPED_DUPLICATE);
+    const hpGained = nextHp - state.hp;
+    const xpGained = zappedCount * XP_PER_ZAPPED_DUPLICATE;
+
+    const closedSet = new Set(zappedIds.map(String));
+    const nextTabLastActive: Record<string, number> = {};
+    for (const tab of remainingTabs) {
+      if (tab.id === undefined) continue;
+      const key = String(tab.id);
+      if (closedSet.has(key)) continue;
+      nextTabLastActive[key] = tab.active
+        ? now
+        : resolveTabLastActive(tab, state.tabLastActive, now);
+    }
+
+    const streak = updateStreakForTabCount(state, remainingTabs.length, now);
+    const duplicateCount = countDuplicateTabs(remainingTabs, nextTabLastActive, now);
+
+    let nextState: PetState = {
+      ...state,
+      hp: nextHp,
+      xp: state.xp + xpGained,
+      coins: state.coins + zappedCount * COINS_PER_ZAPPED_DUPLICATE,
+      ...streak,
+      tabLastActive: nextTabLastActive,
+      lastKnownTabCount: remainingTabs.length,
+      duplicateCount,
+    };
+
+    if (nextState.activeBoss) {
+      nextState = applyBossDamageToState(nextState, zappedCount * BOSS_DMG_ZAP_DUPE, now);
+    }
+
+    await savePetState(nextState);
+    await updateActionBadge(remainingTabs.length, nextState.hp);
+    return { zappedCount, hpGained, xpGained, state: nextState };
+  });
+}
+
+/**
+ * Automatically archives & closes eligible tabs untouched for 72h+ into Cryo-Vault
+ * when `autoSnooze72h` is enabled (never touches active, pinned, or audible tabs).
+ */
+export async function autoSnooze72hTabsIfEnabled(): Promise<PurgeResult | null> {
+  return enqueueMutation(async () => {
+    const now = Date.now();
+    const [state, tabs] = await Promise.all([loadPetState(), queryAllTabsSafely()]);
+    if (!state.autoSnooze72h) return null;
+
+    const snoozeCandidates = getStaleTabs(tabs, state.tabLastActive, now).filter(
+      (t) => t.ageMs >= AUTO_SNOOZE_THRESHOLD_MS,
+    );
+    if (snoozeCandidates.length === 0) return null;
+
+    const entryByTabId = new Map<number, CryoVaultEntry>();
+    const archivedEntries = snoozeCandidates.map((tab, idx) => {
+      const entry = createVaultEntry(tab, now, idx);
+      entryByTabId.set(tab.id, entry);
+      return entry;
+    });
+    const preCloseCryoVault = mergeCryoVault(state.cryoVault, archivedEntries);
+    await savePetState({ ...state, cryoVault: preCloseCryoVault });
+
+    const closedIds = await removeTabsSafely(snoozeCandidates.map((t) => t.id));
+    if (closedIds.length === 0) return null;
+
+    const closedIdSet = new Set(closedIds);
+    const closedEntries = snoozeCandidates
+      .filter((tab) => closedIdSet.has(tab.id))
+      .map((tab) => entryByTabId.get(tab.id))
+      .filter((entry): entry is CryoVaultEntry => entry !== undefined);
+    const nextCryoVault = mergeCryoVault(state.cryoVault, closedEntries);
+
+    const remainingTabs = await queryAllTabsSafely();
+    const closedCount = closedIds.length;
+    const nextHp = clampHp(state.hp + closedCount * HP_PER_PURGED_TAB);
+    const hpGained = nextHp - state.hp;
+    const xpGained = closedCount * XP_PER_PURGED_TAB;
+
+    const closedSet = new Set(closedIds.map(String));
+    const nextTabLastActive: Record<string, number> = {};
+    for (const tab of remainingTabs) {
+      if (tab.id === undefined) continue;
+      const key = String(tab.id);
+      if (closedSet.has(key)) continue;
+      nextTabLastActive[key] = tab.active
+        ? now
+        : resolveTabLastActive(tab, state.tabLastActive, now);
+    }
+
+    const streak = updateStreakForTabCount(state, remainingTabs.length, now);
+    const duplicateCount = countDuplicateTabs(remainingTabs, nextTabLastActive, now);
+
+    let nextState: PetState = {
+      ...state,
+      hp: nextHp,
+      xp: state.xp + xpGained,
+      coins: state.coins + closedCount * COINS_PER_PURGED_TAB,
+      ...streak,
+      tabLastActive: nextTabLastActive,
+      lastKnownTabCount: remainingTabs.length,
+      duplicateCount,
+      cryoVault: nextCryoVault,
+    };
+
+    if (nextState.activeBoss) {
+      nextState = applyBossDamageToState(nextState, closedCount * BOSS_DMG_PURGE_STALE, now);
+    }
+
+    await savePetState(nextState);
+    await updateActionBadge(remainingTabs.length, nextState.hp);
+    return { closedCount, hpGained, xpGained, state: nextState };
   });
 }
 

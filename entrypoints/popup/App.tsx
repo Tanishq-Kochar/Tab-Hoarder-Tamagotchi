@@ -38,6 +38,7 @@ import {
   loadPetState,
   purgeStaleTabs,
   saveCustomSprite,
+  setAutomationRules,
   setCornerOverlayEnabled,
   setSleepMode,
   setSoundEnabled,
@@ -541,6 +542,25 @@ export default function App() {
       setPetState(updated);
     } catch {
       showToast('Could not update overlay setting.');
+    }
+  };
+
+  const handleToggleAutoRule = async (rule: 'autoZapDuplicates' | 'autoSnooze72h') => {
+    try {
+      const nextVal = !petState[rule];
+      const updated = await setAutomationRules({ [rule]: nextVal });
+      setPetState(updated);
+      showToast(
+        rule === 'autoZapDuplicates'
+          ? nextVal
+            ? '⚡ Auto-Zap Duplicates enabled!'
+            : 'Auto-Zap Duplicates turned off.'
+          : nextVal
+            ? '💤 Auto-Snooze 72h+ enabled (archives to Cryo-Vault)!'
+            : 'Auto-Snooze 72h+ turned off.',
+      );
+    } catch {
+      showToast('Could not update automation rule.');
     }
   };
 
@@ -1687,6 +1707,40 @@ export default function App() {
           </div>
         )}
       </section>
+
+      <footer className="overlay-toggle-row">
+        <div className="overlay-toggle-label">
+          <span className="overlay-toggle-title">⚡ Auto-Zap Duplicates</span>
+          <span className="overlay-toggle-sub">Auto-close duplicate web tabs (+HP &amp; 🪙)</span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={petState.autoZapDuplicates}
+          aria-label="Toggle auto-zap duplicate tabs"
+          className="toggle-switch"
+          onClick={() => void handleToggleAutoRule('autoZapDuplicates')}
+        >
+          <span className="toggle-knob" />
+        </button>
+      </footer>
+
+      <footer className="overlay-toggle-row">
+        <div className="overlay-toggle-label">
+          <span className="overlay-toggle-title">💤 Auto-Snooze 72h+ Tabs</span>
+          <span className="overlay-toggle-sub">Freeze 72h+ idle tabs to Cryo-Vault</span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={petState.autoSnooze72h}
+          aria-label="Toggle auto-snooze 72h+ tabs"
+          className="toggle-switch"
+          onClick={() => void handleToggleAutoRule('autoSnooze72h')}
+        >
+          <span className="toggle-knob" />
+        </button>
+      </footer>
 
       <footer className="overlay-toggle-row">
         <div className="overlay-toggle-label">

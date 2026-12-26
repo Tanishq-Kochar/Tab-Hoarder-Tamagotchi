@@ -33,6 +33,7 @@ import {
   isPetSleeping,
   loadPetState,
   saveCustomSprite,
+  setAutomationRules,
   setSleepMode,
   startFocusSession,
   summonBossBattle,
@@ -1013,6 +1014,27 @@ const CornerOverlay: React.FC = () => {
       );
     } catch {
       showNotice('Could not update sleep mode.', 'warn');
+    }
+  };
+
+  const handleWidgetToggleAutoRule = async (rule: 'autoZapDuplicates' | 'autoSnooze72h') => {
+    if (!petState) return;
+    try {
+      const nextVal = !petState[rule];
+      const updated = await setAutomationRules({ [rule]: nextVal });
+      setPetState(updated);
+      showNotice(
+        rule === 'autoZapDuplicates'
+          ? nextVal
+            ? '⚡ Auto-Zap Duplicates ON!'
+            : 'Auto-Zap Duplicates OFF.'
+          : nextVal
+            ? '💤 Auto-Snooze 72h+ ON!'
+            : 'Auto-Snooze 72h+ OFF.',
+        'info',
+      );
+    } catch {
+      showNotice('Could not update auto rule.', 'warn');
     }
   };
 
@@ -2547,6 +2569,50 @@ const CornerOverlay: React.FC = () => {
               </button>
             </div>
           </div>
+
+          {/* Full Mode: Auto-Zap & Auto-Snooze Quick Toggles */}
+          {isFull && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+              <button
+                type="button"
+                className="tht-mini-btn"
+                onClick={() => void handleWidgetToggleAutoRule('autoZapDuplicates')}
+                style={{
+                  padding: '6px 8px',
+                  borderRadius: '6px',
+                  border: `1px solid ${petState.autoZapDuplicates ? '#f59e0b' : '#334155'}`,
+                  background: petState.autoZapDuplicates
+                    ? 'rgba(245, 158, 11, 0.2)'
+                    : '#0f172a',
+                  color: petState.autoZapDuplicates ? '#fde68a' : '#94a3b8',
+                  fontFamily: 'inherit',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                ⚡ Auto-Zap: {petState.autoZapDuplicates ? 'ON' : 'OFF'}
+              </button>
+              <button
+                type="button"
+                className="tht-mini-btn"
+                onClick={() => void handleWidgetToggleAutoRule('autoSnooze72h')}
+                style={{
+                  padding: '6px 8px',
+                  borderRadius: '6px',
+                  border: `1px solid ${petState.autoSnooze72h ? '#38bdf8' : '#334155'}`,
+                  background: petState.autoSnooze72h ? 'rgba(56, 189, 248, 0.2)' : '#0f172a',
+                  color: petState.autoSnooze72h ? '#e0f2fe' : '#94a3b8',
+                  fontFamily: 'inherit',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                💤 Snooze 72h: {petState.autoSnooze72h ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          )}
 
           {/* Full Mode: Workspaces (Freeze Session) */}
           {isFull && (

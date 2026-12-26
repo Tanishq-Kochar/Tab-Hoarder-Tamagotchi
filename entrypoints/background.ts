@@ -1,6 +1,7 @@
 import {
   ALARM_NAME,
   FOCUS_ALARM_NAME,
+  autoZapWebDuplicatesIfEnabled,
   clearCryoVault,
   completeFocusSession,
   deleteWorkspace,
@@ -70,6 +71,9 @@ export default defineBackground(() => {
   chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
     if (changeInfo?.url) {
       safeRun('tabs.onUpdated', () => syncTabsAndBadge({ touchedTabId: tabId }));
+    }
+    if (changeInfo?.status === 'complete') {
+      safeRun('tabs.onUpdated:autoZap', () => autoZapWebDuplicatesIfEnabled());
     }
   });
 
