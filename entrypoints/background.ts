@@ -3,10 +3,13 @@ import {
   FOCUS_ALARM_NAME,
   clearCryoVault,
   completeFocusSession,
+  deleteWorkspace,
   ensureHealthAlarm,
+  freezeCurrentWorkspace,
   groupTabsByDomain,
   loadPetState,
   purgeStaleTabs,
+  restoreWorkspace,
   reviveVaultTab,
   runHealthTick,
   savePetState,
@@ -114,6 +117,30 @@ export default defineBackground(() => {
 
     if (message.type === 'CLEAR_VAULT') {
       void clearCryoVault()
+        .then((state) => respondSafely({ ok: true, state }))
+        .catch((err) => respondSafely({ ok: false, error: String(err) }));
+      return true;
+    }
+
+    if (message.type === 'FREEZE_WORKSPACE') {
+      void freezeCurrentWorkspace(
+        typeof message.name === 'string' ? message.name : undefined,
+        typeof message.closeTabs === 'boolean' ? message.closeTabs : true,
+      )
+        .then((result) => respondSafely({ ok: true, result }))
+        .catch((err) => respondSafely({ ok: false, error: String(err) }));
+      return true;
+    }
+
+    if (message.type === 'RESTORE_WORKSPACE') {
+      void restoreWorkspace(typeof message.id === 'string' ? message.id : '')
+        .then((result) => respondSafely({ ok: true, result }))
+        .catch((err) => respondSafely({ ok: false, error: String(err) }));
+      return true;
+    }
+
+    if (message.type === 'DELETE_WORKSPACE') {
+      void deleteWorkspace(typeof message.id === 'string' ? message.id : '')
         .then((state) => respondSafely({ ok: true, state }))
         .catch((err) => respondSafely({ ok: false, error: String(err) }));
       return true;

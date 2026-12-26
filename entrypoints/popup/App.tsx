@@ -47,15 +47,18 @@ import {
   updatePetCustomization,
   useHpPowerUp,
   type CryoVaultEntry,
+  type FreezeWorkspaceResult,
   type GroupByDomainResult,
   type PetAccessoryId,
   type PetAvatarId,
   type PetPaletteId,
   type PetState,
   type PetThemeId,
+  type RestoreWorkspaceResult,
   type ReviveResult,
   type ShopItemId,
   type StaleTabInfo,
+  type TabWorkspace,
   type ZapResult,
 } from '../../utils/petEngine';
 import { playEvolutionFanfare, playFeedChime, playLaserZap } from '../../utils/sfx';
@@ -172,6 +175,9 @@ export default function App() {
   const [isZapping, setIsZapping] = useState(false);
   const [isTidying, setIsTidying] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
+  const [workspacesOpen, setWorkspacesOpen] = useState(false);
+  const [workspaceNameDraft, setWorkspaceNameDraft] = useState('');
+  const [isFreezing, setIsFreezing] = useState(false);
   const [activePanel, setActivePanel] = useState<
     'hud' | 'guide' | 'customize' | 'designer' | 'shop'
   >('hud');
@@ -429,6 +435,72 @@ export default function App() {
       showToast('Cryo-Vault cleared.');
     } catch {
       showToast('Could not clear Cryo-Vault.');
+    }
+  };
+
+  const handleFreezeWorkspace = async () => {
+    if (isFreezing) return;
+    setIsFreezing(true);
+    try {
+      const response = await sendRuntimeMessage<{
+        ok: boolean;
+        result?: FreezeWorkspaceResult;
+      }>({
+        type: 'FREEZE_WORKSPACE',
+        name: workspaceNameDraft.trim() || undefined,
+        closeTabs: true,
+      });
+      await refreshView(false);
+      const result = response?.result;
+      if (!response?.ok || !result || !result.frozen) {
+        showToast('No unpinned web tabs in this window to freeze.');
+        return;
+      }
+      setWorkspaceNameDraft('');
+      triggerFeedBurst(result.hpGained, result.xpGained);
+      playFeedChime(result.state.soundEnabled);
+      showToast(
+        `🧊 Froze "${result.workspace?.name}" (${result.closedCount} tabs)! +${result.hpGained} HP, +${result.xpGained} XP, +${result.coinsGained} 🪙`,
+      );
+    } catch {
+      showToast('Could not freeze workspace right now.');
+    } finally {
+      setIsFreezing(false);
+    }
+  };
+
+  const handleRestoreWorkspace = async (workspace: TabWorkspace) => {
+    try {
+      const response = await sendRuntimeMessage<{
+        ok: boolean;
+        result?: RestoreWorkspaceResult;
+      }>({
+        type: 'RESTORE_WORKSPACE',
+        id: workspace.id,
+      });
+      if (response?.ok && response.result?.restored) {
+        playFeedChime(petState.soundEnabled);
+        showToast(
+          `🧊 Restored "${workspace.name}" (${response.result.openedCount} tabs opened)!`,
+        );
+      } else {
+        showToast('Could not restore workspace tabs.');
+      }
+    } catch {
+      showToast('Could not restore workspace right now.');
+    }
+  };
+
+  const handleDeleteWorkspace = async (workspace: TabWorkspace) => {
+    try {
+      await sendRuntimeMessage<{ ok: boolean; state?: PetState }>({
+        type: 'DELETE_WORKSPACE',
+        id: workspace.id,
+      });
+      await refreshView(false);
+      showToast(`Deleted workspace "${workspace.name}".`);
+    } catch {
+      showToast('Could not delete workspace.');
     }
   };
 
@@ -1463,6 +1535,92 @@ export default function App() {
           {isTidying ? 'Tidying...' : 'Tidy by Domain'}
         </button>
       </div>
+
+      {/* Tab Workspaces / Freeze Session Drawer */}
+      <section className="vault-panel">
+        <button
+          type="button"
+          className="vault-trigger"
+          aria-expanded={workspacesOpen}
+          onClick={() => setWorkspacesOpen((prev) => !prev)}
+        >
+          <span className="vault-trigger-left">
+            <span>🧊 Workspaces ({petState.workspaces.length} saved)</span>
+          </span>
+          <span className="vault-chevron">{workspacesOpen ? '▲' : '▼'}</span>
+        </button>
+
+        {workspacesOpen && (
+          <div className="vault-body">
+            <div className="ws-freeze-row">
+              <input
+                type="text"
+                className="custom-name-input"
+                maxLength={32}
+                placeholder="Session name (e.g. Study)"
+                value={workspaceNameDraft}
+                onChange={(e) => setWorkspaceNameDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    void handleFreezeWorkspace();
+                  }
+                }}
+                aria-label="Workspace snapshot name"
+              />
+              <button
+                type="button"
+                className="ws-freeze-btn"
+                disabled={isFreezing}
+                onClick={() => void handleFreezeWorkspace()}
+                title="Save & close all unpinned web tabs in this window (+HP, +XP, +🪙)"
+              >
+                {isFreezing ? '...' : '🧊 Freeze'}
+              </button>
+            </div>
+
+            {petState.workspaces.length === 0 ? (
+              <div className="graveyard-empty">
+                Freeze your current window into a named bundle and restore it in 1 click anytime!
+              </div>
+            ) : (
+              <ul className="vault-list">
+                {petState.workspaces.map((ws) => (
+                  <li key={ws.id} className="vault-item">
+                    <div className="vault-item-info">
+                      <span className="vault-item-title" title={ws.name}>
+                        {ws.name}
+                      </span>
+                      <span className="vault-item-domain">
+                        {ws.tabs.length} {ws.tabs.length === 1 ? 'tab' : 'tabs'} ·{' '}
+                        {formatLocalDateKey(ws.createdAt)}
+                      </span>
+                    </div>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <button
+                        type="button"
+                        className="vault-revive-btn"
+                        onClick={() => void handleRestoreWorkspace(ws)}
+                        title={`Reopen all ${ws.tabs.length} tabs in background`}
+                      >
+                        Restore
+                      </button>
+                      <button
+                        type="button"
+                        className="graveyard-close-btn"
+                        onClick={() => void handleDeleteWorkspace(ws)}
+                        title={`Delete workspace "${ws.name}"`}
+                        aria-label={`Delete workspace ${ws.name}`}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </section>
 
       <section className="vault-panel">
         <button

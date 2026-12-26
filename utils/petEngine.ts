@@ -298,6 +298,7 @@ export interface PetState {
   lastDailyBossDate: string | null;
   bossesDefeatedCount: number;
   sleepMode: SleepMode;
+  workspaces: TabWorkspace[];
 }
 
 export interface StaleTabInfo {
@@ -366,7 +367,37 @@ export const COINS_PER_HEALTHY_TICK = 5;
 export const STARTER_HP_POTIONS = 3;
 export const HP_POTION_HEAL = 35;
 export const CRYO_VAULT_MAX_ENTRIES = 100;
+export const WORKSPACES_MAX_ENTRIES = 20;
 export const OVERLAY_HP_THRESHOLD = 40;
+
+export interface TabWorkspaceEntry {
+  title: string;
+  url: string;
+}
+
+export interface TabWorkspace {
+  id: string;
+  name: string;
+  createdAt: number;
+  tabs: TabWorkspaceEntry[];
+}
+
+export interface FreezeWorkspaceResult {
+  frozen: boolean;
+  workspace?: TabWorkspace;
+  closedCount: number;
+  hpGained: number;
+  xpGained: number;
+  coinsGained: number;
+  state: PetState;
+}
+
+export interface RestoreWorkspaceResult {
+  restored: boolean;
+  openedCount: number;
+  workspace?: TabWorkspace;
+  state: PetState;
+}
 
 export interface DailyRewardTier {
   day: number;
@@ -615,6 +646,7 @@ export function createDefaultPetState(now = Date.now()): PetState {
     lastDailyBossDate: null,
     bossesDefeatedCount: 0,
     sleepMode: 'auto',
+    workspaces: [],
   };
 }
 
@@ -1179,6 +1211,39 @@ function maybeSpawnBoss(state: PetState, openTabCount: number, now: number): Pet
   return state;
 }
 
+function sanitizeWorkspaces(raw: unknown): TabWorkspace[] {
+  if (!Array.isArray(raw)) return [];
+  const clean: TabWorkspace[] = [];
+  for (let i = 0; i < raw.length && clean.length < WORKSPACES_MAX_ENTRIES; i++) {
+    const item = raw[i] as Partial<TabWorkspace> | null;
+    if (!item || typeof item !== 'object' || !Array.isArray(item.tabs)) continue;
+    const tabs: TabWorkspaceEntry[] = [];
+    for (let j = 0; j < item.tabs.length && tabs.length < 100; j++) {
+      const t = item.tabs[j] as Partial<TabWorkspaceEntry> | null;
+      if (!t || typeof t !== 'object' || typeof t.url !== 'string' || !t.url) continue;
+      tabs.push({
+        title: typeof t.title === 'string' && t.title.trim() ? t.title : t.url,
+        url: t.url,
+      });
+    }
+    if (tabs.length === 0) continue;
+    const createdAt =
+      typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
+        ? item.createdAt
+        : Date.now();
+    clean.push({
+      id: typeof item.id === 'string' && item.id ? item.id : `ws-${createdAt}-${i}`,
+      name:
+        typeof item.name === 'string' && item.name.trim()
+          ? item.name.trim().slice(0, 32)
+          : `Session ${formatLocalDateKey(createdAt)}`,
+      createdAt,
+      tabs,
+    });
+  }
+  return clean;
+}
+
 function sanitizeFocusSession(raw: unknown): FocusSession | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Partial<FocusSession>;
@@ -1349,6 +1414,7 @@ export async function loadPetState(): Promise<PetState> {
       raw.sleepMode === 'auto' || raw.sleepMode === 'awake' || raw.sleepMode === 'sleeping'
         ? raw.sleepMode
         : 'auto',
+    workspaces: sanitizeWorkspaces(raw.workspaces),
   };
 }
 
@@ -2476,6 +2542,183 @@ export async function setSleepMode(mode: SleepMode): Promise<PetState> {
     const nextState: PetState = {
       ...state,
       sleepMode: mode,
+    };
+    await savePetState(nextState);
+    return nextState;
+  });
+}
+
+/**
+ * Snapshots all unpinned HTTP(S) tabs in the current window into a named Workspace,
+ * persists it BEFORE closing them (for zero data loss), and awards HP/XP/Coins.
+ */
+export async function freezeCurrentWorkspace(
+  rawName?: string,
+  closeTabs = true,
+): Promise<FreezeWorkspaceResult> {
+  return enqueueMutation(async () => {
+    const now = Date.now();
+    const state = await loadPetState();
+
+    let windowTabs: chrome.tabs.Tab[] = [];
+    try {
+      if (chrome?.tabs?.query) {
+        windowTabs = await chrome.tabs.query({ currentWindow: true });
+      }
+    } catch {
+      windowTabs = [];
+    }
+
+    const eligible = windowTabs.filter(
+      (t) =>
+        t.id !== undefined &&
+        !t.pinned &&
+        typeof t.url === 'string' &&
+        (t.url.startsWith('http://') || t.url.startsWith('https://')),
+    );
+
+    if (eligible.length === 0) {
+      return {
+        frozen: false,
+        closedCount: 0,
+        hpGained: 0,
+        xpGained: 0,
+        coinsGained: 0,
+        state,
+      };
+    }
+
+    const cleanName =
+      typeof rawName === 'string' && rawName.trim()
+        ? rawName.trim().slice(0, 32)
+        : `Session (${eligible.length} tabs)`;
+
+    const workspace: TabWorkspace = {
+      id: `ws-${now}-${Math.floor(Math.random() * 1000)}`,
+      name: cleanName,
+      createdAt: now,
+      tabs: eligible.slice(0, 100).map((t) => ({
+        title: t.title?.trim() || t.url || 'Saved Tab',
+        url: t.url || '',
+      })),
+    };
+
+    const nextWorkspaces = [workspace, ...state.workspaces].slice(0, WORKSPACES_MAX_ENTRIES);
+
+    // Persist workspace BEFORE closing tabs so user never loses links
+    await savePetState({ ...state, workspaces: nextWorkspaces });
+
+    let closedCount = 0;
+    if (closeTabs) {
+      const idsToClose = eligible
+        .map((t) => t.id)
+        .filter((id): id is number => id !== undefined);
+
+      // Keep the browser window open if every tab in the window is about to be closed
+      if (idsToClose.length >= windowTabs.length && chrome?.tabs?.create) {
+        try {
+          await chrome.tabs.create({ active: true });
+        } catch {
+          // Ignore if unable to open fallback tab
+        }
+      }
+
+      const closedIds = await removeTabsSafely(idsToClose);
+      closedCount = closedIds.length;
+    }
+
+    const remainingTabs = await queryAllTabsSafely();
+    const rawHp = Math.min(30, closedCount * 4);
+    const nextHp = clampHp(state.hp + rawHp);
+    const hpGained = nextHp - state.hp;
+    const xpGained = Math.min(120, closedCount * 10);
+    const coinsGained = Math.min(80, closedCount * 8);
+
+    const nextTabLastActive: Record<string, number> = {};
+    for (const tab of remainingTabs) {
+      if (tab.id === undefined) continue;
+      nextTabLastActive[String(tab.id)] = tab.active
+        ? now
+        : resolveTabLastActive(tab, state.tabLastActive, now);
+    }
+
+    const streak = updateStreakForTabCount(state, remainingTabs.length, now);
+    const duplicateCount = countDuplicateTabs(remainingTabs, nextTabLastActive, now);
+
+    let nextState: PetState = {
+      ...state,
+      hp: nextHp,
+      xp: state.xp + xpGained,
+      coins: state.coins + coinsGained,
+      ...streak,
+      tabLastActive: nextTabLastActive,
+      lastKnownTabCount: remainingTabs.length,
+      duplicateCount,
+      workspaces: nextWorkspaces,
+    };
+
+    if (closedCount > 0 && nextState.activeBoss) {
+      nextState = applyBossDamageToState(
+        nextState,
+        Math.min(50, closedCount * BOSS_DMG_CLOSE_TAB),
+        now,
+      );
+    }
+
+    await savePetState(nextState);
+    await updateActionBadge(remainingTabs.length, nextState.hp);
+
+    return {
+      frozen: true,
+      workspace,
+      closedCount,
+      hpGained,
+      xpGained,
+      coinsGained,
+      state: nextState,
+    };
+  });
+}
+
+/**
+ * Reopens all saved tabs from a Workspace snapshot in background tabs.
+ */
+export async function restoreWorkspace(workspaceId: string): Promise<RestoreWorkspaceResult> {
+  return enqueueMutation(async () => {
+    const state = await loadPetState();
+    const workspace = state.workspaces.find((w) => w.id === workspaceId);
+    if (!workspace || !chrome?.tabs?.create) {
+      return { restored: false, openedCount: 0, state };
+    }
+
+    let openedCount = 0;
+    for (const tab of workspace.tabs) {
+      try {
+        await chrome.tabs.create({ url: tab.url, active: false });
+        openedCount += 1;
+      } catch {
+        // Skip invalid/blocked URLs cleanly
+      }
+    }
+
+    return {
+      restored: openedCount > 0,
+      openedCount,
+      workspace,
+      state,
+    };
+  });
+}
+
+/**
+ * Deletes a saved Workspace snapshot by ID.
+ */
+export async function deleteWorkspace(workspaceId: string): Promise<PetState> {
+  return enqueueMutation(async () => {
+    const state = await loadPetState();
+    const nextState: PetState = {
+      ...state,
+      workspaces: state.workspaces.filter((w) => w.id !== workspaceId),
     };
     await savePetState(nextState);
     return nextState;

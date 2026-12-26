@@ -82,6 +82,13 @@ export const SITUATION_PLAYBOOK: GuideItem[] = [
     detail: `Tabby never dies permanently! Use a reserved 🧪 HP Potion (+35 HP) or 💖 Full Elixir for instant heal, or Zap/Purge/Tidy and keep ≤10 tabs (+4 HP & +5 🪙 / ${TICK_PERIOD_MINUTES}m).`,
   },
   {
+    badge: '🧊 WORKSPACES',
+    tone: 'cyan',
+    title: 'Freeze & Restore Entire Tab Sessions!',
+    detail:
+      'Name and freeze all unpinned tabs in your current window into a Workspace (up to 20 saved) to earn HP, XP & Coins — then Restore the whole bundle in 1 click anytime!',
+  },
+  {
     badge: '🎭 REACTIONS',
     tone: 'green',
     title: 'Site-Aware Funny Reactions',

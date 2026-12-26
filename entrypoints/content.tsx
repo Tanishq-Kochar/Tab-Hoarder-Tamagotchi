@@ -39,6 +39,7 @@ import {
   updatePetCustomization,
   useHpPowerUp,
   type CryoVaultEntry,
+  type FreezeWorkspaceResult,
   type GroupByDomainResult,
   type PetAccessoryId,
   type PetAvatarId,
@@ -46,8 +47,10 @@ import {
   type PetState,
   type PetThemeId,
   type PurgeResult,
+  type RestoreWorkspaceResult,
   type ReviveResult,
   type ShopItemId,
+  type TabWorkspace,
   type ZapResult,
 } from '../utils/petEngine';
 
@@ -307,6 +310,7 @@ const CornerOverlay: React.FC = () => {
     'main',
   );
   const [nameDraft, setNameDraft] = useState('Tabby');
+  const [wsNameDraft, setWsNameDraft] = useState('');
   const [prefs, setPrefs] = useState<WidgetPrefs>(DEFAULT_PREFS);
   const [isDragging, setIsDragging] = useState(false);
   const [notice, setNotice] = useState<BubbleNotice | null>(null);
@@ -808,6 +812,55 @@ const CornerOverlay: React.FC = () => {
       }
     } catch {
       showNotice('Could not revive tab right now.', 'warn');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleWidgetFreezeWorkspace = async () => {
+    if (busyAction) return;
+    setBusyAction('freeze');
+    try {
+      const res = await sendRuntimeMessage<{ ok: boolean; result?: FreezeWorkspaceResult }>({
+        type: 'FREEZE_WORKSPACE',
+        name: wsNameDraft.trim() || undefined,
+        closeTabs: true,
+      });
+      const result = res?.result;
+      if (res?.ok && result?.frozen) {
+        setWsNameDraft('');
+        triggerReaction();
+        triggerBurst(`+${result.coinsGained}🪙`);
+        showNotice(
+          `🧊 Froze "${result.workspace?.name}" (${result.closedCount} tabs)!`,
+          'happy',
+        );
+      } else {
+        showNotice('No unpinned web tabs to freeze right now.', 'info');
+      }
+    } catch {
+      showNotice('Could not freeze workspace.', 'warn');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleWidgetRestoreWorkspace = async (ws: TabWorkspace) => {
+    if (busyAction) return;
+    setBusyAction(ws.id);
+    try {
+      const res = await sendRuntimeMessage<{ ok: boolean; result?: RestoreWorkspaceResult }>({
+        type: 'RESTORE_WORKSPACE',
+        id: ws.id,
+      });
+      if (res?.ok && res.result?.restored) {
+        triggerReaction();
+        showNotice(`🧊 Restored "${ws.name}" (${res.result.openedCount} tabs)!`, 'happy');
+      } else {
+        showNotice('Could not restore workspace tabs.', 'warn');
+      }
+    } catch {
+      showNotice('Could not restore workspace.', 'warn');
     } finally {
       setBusyAction(null);
     }
@@ -2494,6 +2547,147 @@ const CornerOverlay: React.FC = () => {
               </button>
             </div>
           </div>
+
+          {/* Full Mode: Workspaces (Freeze Session) */}
+          {isFull && (
+            <div
+              style={{
+                borderTop: '1px solid #1e293b',
+                paddingTop: '8px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  color: '#38bdf8',
+                  textTransform: 'uppercase',
+                }}
+              >
+                <span>🧊 Workspaces</span>
+                <span>{petState.workspaces.length} saved</span>
+              </div>
+
+              <div style={{ display: 'flex', gap: '5px' }}>
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={wsNameDraft}
+                  onChange={(e) => setWsNameDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      void handleWidgetFreezeWorkspace();
+                    }
+                  }}
+                  placeholder="Session name..."
+                  aria-label="Workspace snapshot name"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    padding: '6px 8px',
+                    borderRadius: '6px',
+                    border: '1px solid #334155',
+                    background: '#0f172a',
+                    color: '#f8fafc',
+                    fontFamily: 'inherit',
+                    fontSize: '12px',
+                  }}
+                />
+                <button
+                  type="button"
+                  className="tht-mini-btn"
+                  disabled={busyAction !== null}
+                  onClick={() => void handleWidgetFreezeWorkspace()}
+                  style={{
+                    flexShrink: 0,
+                    padding: '6px 10px',
+                    borderRadius: '6px',
+                    border: '1px solid #38bdf8',
+                    background: 'rgba(56, 189, 248, 0.18)',
+                    color: '#e0f2fe',
+                    fontFamily: 'inherit',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {busyAction === 'freeze' ? '...' : '🧊 Freeze'}
+                </button>
+              </div>
+
+              {petState.workspaces.length > 0 && (
+                <ul
+                  style={{
+                    listStyle: 'none',
+                    margin: 0,
+                    padding: 0,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '5px',
+                  }}
+                >
+                  {petState.workspaces.slice(0, 6).map((ws) => (
+                    <li
+                      key={ws.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '6px 8px',
+                        background: '#0f172a',
+                        border: '1px solid #1e293b',
+                        borderRadius: '6px',
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div
+                          style={{
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            color: '#f1f5f9',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {ws.name}
+                        </div>
+                        <div style={{ fontSize: '11px', color: '#94a3b8' }}>
+                          {ws.tabs.length} {ws.tabs.length === 1 ? 'tab' : 'tabs'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="tht-mini-btn"
+                        disabled={busyAction !== null}
+                        onClick={() => void handleWidgetRestoreWorkspace(ws)}
+                        style={{
+                          flexShrink: 0,
+                          padding: '5px 9px',
+                          borderRadius: '5px',
+                          border: '1px solid #22c55e',
+                          background: 'rgba(34, 197, 94, 0.16)',
+                          color: '#bbf7d0',
+                          fontFamily: 'inherit',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Restore
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           {/* Full Mode: Cryo-Vault quick recovery list */}
           {isFull && (
