@@ -57,6 +57,7 @@ import {
   TICK_RULES,
   type GuideItem,
 } from '../utils/guideContent';
+import { getSiteReaction } from '../utils/siteReactions';
 
 const TONE_HEX: Record<GuideItem['tone'], string> = {
   green: '#4ade80',
@@ -315,6 +316,7 @@ const CornerOverlay: React.FC = () => {
   const [nowTs, setNowTs] = useState<number>(() => Date.now());
 
   const prevStateRef = useRef<PetState | null>(null);
+  const greetedSiteRef = useRef(false);
   const prefsRef = useRef<WidgetPrefs>(DEFAULT_PREFS);
   const suppressClickRef = useRef(false);
   const noticeTimerRef = useRef<number | null>(null);
@@ -595,6 +597,18 @@ const CornerOverlay: React.FC = () => {
               'warn',
               true,
             );
+          } else if (!greetedSiteRef.current && !isPetSleeping(next)) {
+            const siteReaction = getSiteReaction(window.location?.href, {
+              isFocusing: Boolean(next.focusSession),
+            });
+            if (siteReaction) {
+              greetedSiteRef.current = true;
+              window.setTimeout(() => {
+                if (!active) return;
+                triggerReaction();
+                showNotice(siteReaction.line, siteReaction.tone);
+              }, 900);
+            }
           }
           return;
         }
@@ -983,6 +997,7 @@ const CornerOverlay: React.FC = () => {
   const sleeping = isPetSleeping(petState);
   const accentColor = sleeping ? '#818cf8' : MOOD_COLORS[mood];
   const isFocusing = Boolean(petState.focusSession);
+  const siteReaction = getSiteReaction(window.location?.href, { isFocusing });
   const focusRemainingMs = petState.focusSession
     ? Math.max(0, petState.focusSession.endsAt - nowTs)
     : 0;
@@ -2141,6 +2156,8 @@ const CornerOverlay: React.FC = () => {
                 customization={petState.customization}
                 customSprite={petState.customSprite}
                 isFocusing={isFocusing}
+                isSleeping={sleeping}
+                siteReactionLine={siteReaction?.line ?? null}
               />
             </div>
           )}

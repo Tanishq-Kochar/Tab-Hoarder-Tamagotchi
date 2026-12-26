@@ -27,6 +27,7 @@ export interface PetSpriteProps {
   customSprite?: string[];
   isFocusing?: boolean;
   isSleeping?: boolean;
+  siteReactionLine?: string | null;
 }
 
 interface PaletteColors {
@@ -127,9 +128,13 @@ function buildSpeechLine(
   oldestTabAge?: string | null,
   isFocusing = false,
   isSleeping = false,
+  siteReactionLine?: string | null,
 ): string {
   if (isSleeping) {
     return `Zzz… dreaming of 3 tidy tabs… (click ☀️ to wake me!)`;
+  }
+  if (siteReactionLine && mood !== 'critical') {
+    return siteReactionLine;
   }
   if (isFocusing) {
     return `🍅 Focus Mode ON! Deep work time — keep tabs steady for bonus 🪙 & XP!`;
@@ -1072,6 +1077,7 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
   customSprite,
   isFocusing = false,
   isSleeping = false,
+  siteReactionLine = null,
 }) => {
   const avatar: PetAvatarId = customization?.avatar ?? 'classic';
   const accessory: PetAccessoryId = customization?.accessory ?? 'none';
@@ -1085,6 +1091,7 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
     oldestTabAge,
     isFocusing,
     isSleeping,
+    siteReactionLine,
   );
   const { node: avatarNode, eyeY } = renderAvatarSprite(
     avatar,

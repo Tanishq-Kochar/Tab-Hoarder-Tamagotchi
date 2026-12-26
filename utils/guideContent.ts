@@ -82,6 +82,13 @@ export const SITUATION_PLAYBOOK: GuideItem[] = [
     detail: `Tabby never dies permanently! Use a reserved 🧪 HP Potion (+35 HP) or 💖 Full Elixir for instant heal, or Zap/Purge/Tidy and keep ≤10 tabs (+4 HP & +5 🪙 / ${TICK_PERIOD_MINUTES}m).`,
   },
   {
+    badge: '🎭 REACTIONS',
+    tone: 'green',
+    title: 'Site-Aware Funny Reactions',
+    detail:
+      'Visit GitHub, LeetCode, YouTube, Reddit, Spotify, ChatGPT, and more — Tabby reacts to what you are browsing (and calls you out if you get distracted during Focus Mode!).',
+  },
+  {
     badge: '💤 SLEEP',
     tone: 'cyan',
     title: 'Night Mode (11 PM–7 AM) & Manual Sleep (🌙)',

@@ -65,6 +65,7 @@ import {
   TICK_RULES,
   type GuideItem,
 } from '../../utils/guideContent';
+import { getSiteReaction } from '../../utils/siteReactions';
 
 interface SegmentedBarProps {
   label: string;
@@ -165,6 +166,7 @@ export default function App() {
   const [tabCount, setTabCount] = useState<number>(0);
   const [staleTabs, setStaleTabs] = useState<StaleTabInfo[]>([]);
   const [oldestTab, setOldestTab] = useState<StaleTabInfo | null>(null);
+  const [activeTabUrl, setActiveTabUrl] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [isPurging, setIsPurging] = useState(false);
   const [isZapping, setIsZapping] = useState(false);
@@ -224,6 +226,8 @@ export default function App() {
       setTabCount(tabs.length);
       setStaleTabs(getStaleTabs(tabs, state.tabLastActive, now));
       setOldestTab(getOldestUntouchedTab(tabs, state.tabLastActive, now));
+      const activeTab = tabs.find((t) => t.active && t.url);
+      setActiveTabUrl(activeTab?.url ?? null);
     } catch {
       // Keep last known UI state if Chrome APIs transiently fail
     }
@@ -667,6 +671,9 @@ export default function App() {
   const mood = computeMood(petState.hp, tabCount);
   const moodColor = MOOD_COLORS[mood];
   const sleeping = isPetSleeping(petState);
+  const siteReaction = getSiteReaction(activeTabUrl, {
+    isFocusing: Boolean(petState.focusSession),
+  });
   const evolution = computeEvolutionProgress(petState.xp);
   const levelInfo = computeLevelInfo(petState.xp);
   const dailyStatus = getDailyRewardStatus(petState);
@@ -1236,6 +1243,7 @@ export default function App() {
                 customSprite={petState.customSprite}
                 isFocusing={Boolean(petState.focusSession)}
                 isSleeping={sleeping}
+                siteReactionLine={siteReaction?.line ?? null}
               />
             </div>
           </section>
