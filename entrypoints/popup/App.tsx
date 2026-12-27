@@ -29,7 +29,9 @@ import {
   computeLevelInfo,
   computeMood,
   createDefaultPetState,
+  estimateRamSavedMb,
   formatLocalDateKey,
+  formatRamSaved,
   formatTabAge,
   getDailyRewardStatus,
   getOldestUntouchedTab,
@@ -180,7 +182,7 @@ export default function App() {
   const [workspaceNameDraft, setWorkspaceNameDraft] = useState('');
   const [isFreezing, setIsFreezing] = useState(false);
   const [activePanel, setActivePanel] = useState<
-    'hud' | 'guide' | 'customize' | 'designer' | 'shop'
+    'hud' | 'guide' | 'customize' | 'designer' | 'shop' | 'stats'
   >('hud');
   const [nameDraft, setNameDraft] = useState('Tabby');
   const [feedBurst, setFeedBurst] = useState<FeedBurstEvent | null>(null);
@@ -769,6 +771,11 @@ export default function App() {
   const evolution = computeEvolutionProgress(petState.xp);
   const levelInfo = computeLevelInfo(petState.xp);
   const dailyStatus = getDailyRewardStatus(petState);
+  const ramSavedMb = estimateRamSavedMb(petState.stats);
+  const totalClearedTabs =
+    petState.stats.totalTabsPurged +
+    petState.stats.totalDuplicatesZapped +
+    petState.stats.totalTabsFrozen;
   const topGraveyard = staleTabs.slice(0, 5);
   const activeTheme =
     PET_THEMES.find((t) => t.id === petState.customization.theme) ?? PET_THEMES[0]!;
@@ -843,6 +850,18 @@ export default function App() {
             </button>
             <button
               type="button"
+              className={`guide-toggle-btn ${activePanel === 'stats' ? 'guide-active' : ''}`}
+              onClick={() => setActivePanel((prev) => (prev === 'stats' ? 'hud' : 'stats'))}
+              aria-label={
+                activePanel === 'stats' ? 'Close Tab Hygiene Stats' : 'Open Tab Hygiene Stats'
+              }
+              aria-pressed={activePanel === 'stats'}
+              title="Tab Hygiene Analytics & RAM Saved"
+            >
+              📊
+            </button>
+            <button
+              type="button"
               className={`guide-toggle-btn ${activePanel === 'customize' ? 'guide-active' : ''}`}
               onClick={() =>
                 setActivePanel((prev) => (prev === 'customize' ? 'hud' : 'customize'))
@@ -895,7 +914,65 @@ export default function App() {
         </div>
       </header>
 
-      {activePanel === 'shop' ? (
+      {activePanel === 'stats' ? (
+        <section className="stats-panel" aria-label="Tab Hygiene Analytics">
+          <div className="stats-hero">
+            <div className="stats-hero-label">🧠 Estimated RAM Saved</div>
+            <div className="stats-hero-value">{formatRamSaved(ramSavedMb)}</div>
+            <div className="stats-hero-sub">
+              {totalClearedTabs} cluttered {totalClearedTabs === 1 ? 'tab' : 'tabs'} cleared (~65
+              MB/tab)
+            </div>
+          </div>
+
+          <div className="stats-grid">
+            <div className="stats-card">
+              <span className="stats-card-val">{petState.stats.totalTabsPurged}</span>
+              <span className="stats-card-label">⚰ Tabs Purged</span>
+            </div>
+            <div className="stats-card">
+              <span className="stats-card-val">{petState.stats.totalDuplicatesZapped}</span>
+              <span className="stats-card-label">⚡ Dupes Zapped</span>
+            </div>
+            <div className="stats-card">
+              <span className="stats-card-val">{petState.stats.totalDomainsTidied}</span>
+              <span className="stats-card-label">🗂 Groups Tidied</span>
+            </div>
+            <div className="stats-card">
+              <span className="stats-card-val">{petState.stats.totalWorkspacesFrozen}</span>
+              <span className="stats-card-label">🧊 Sessions Frozen</span>
+            </div>
+            <div className="stats-card">
+              <span className="stats-card-val">
+                {Math.max(petState.stats.longestStreakDays, petState.streakDays)}d
+              </span>
+              <span className="stats-card-label">🔥 Best Streak</span>
+            </div>
+            <div className="stats-card">
+              <span className="stats-card-val">
+                {Math.max(petState.stats.peakTabCount, tabCount)}
+              </span>
+              <span className="stats-card-label">📈 Peak Open Tabs</span>
+            </div>
+            <div className="stats-card">
+              <span className="stats-card-val">{petState.focusCompletedCount}</span>
+              <span className="stats-card-label">🍅 Focus Sprints</span>
+            </div>
+            <div className="stats-card">
+              <span className="stats-card-val">{petState.bossesDefeatedCount}</span>
+              <span className="stats-card-label">🏆 Bosses Slain</span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="guide-back-btn"
+            onClick={() => setActivePanel('hud')}
+          >
+            ← Back to {petState.name}
+          </button>
+        </section>
+      ) : activePanel === 'shop' ? (
         <section className="shop-panel" aria-label="Shop and Daily Login Prizes">
           {/* 7-Day Escalating Daily Login Prize */}
           <div className="shop-block daily-block">

@@ -301,6 +301,7 @@ export interface PetState {
   workspaces: TabWorkspace[];
   autoZapDuplicates: boolean;
   autoSnooze72h: boolean;
+  stats: PetStats;
 }
 
 export interface StaleTabInfo {
@@ -372,6 +373,49 @@ export const HP_POTION_HEAL = 35;
 export const CRYO_VAULT_MAX_ENTRIES = 100;
 export const WORKSPACES_MAX_ENTRIES = 20;
 export const OVERLAY_HP_THRESHOLD = 40;
+
+export const ESTIMATED_MB_PER_TAB = 65;
+
+export interface PetStats {
+  totalTabsPurged: number;
+  totalDuplicatesZapped: number;
+  totalDomainsTidied: number;
+  totalWorkspacesFrozen: number;
+  totalTabsFrozen: number;
+  longestStreakDays: number;
+  peakTabCount: number;
+}
+
+export function createDefaultPetStats(): PetStats {
+  return {
+    totalTabsPurged: 0,
+    totalDuplicatesZapped: 0,
+    totalDomainsTidied: 0,
+    totalWorkspacesFrozen: 0,
+    totalTabsFrozen: 0,
+    longestStreakDays: 0,
+    peakTabCount: 0,
+  };
+}
+
+/**
+ * Estimates total browser RAM saved (in MB) from purged, zapped, and frozen tabs.
+ */
+export function estimateRamSavedMb(stats: PetStats): number {
+  const clearedTabs =
+    Math.max(0, stats.totalTabsPurged) +
+    Math.max(0, stats.totalDuplicatesZapped) +
+    Math.max(0, stats.totalTabsFrozen);
+  return clearedTabs * ESTIMATED_MB_PER_TAB;
+}
+
+export function formatRamSaved(mb: number): string {
+  const safeMb = Number.isFinite(mb) ? Math.max(0, Math.round(mb)) : 0;
+  if (safeMb >= 1024) {
+    return `${(safeMb / 1024).toFixed(2)} GB`;
+  }
+  return `${safeMb} MB`;
+}
 
 export interface TabWorkspaceEntry {
   title: string;
@@ -652,6 +696,7 @@ export function createDefaultPetState(now = Date.now()): PetState {
     workspaces: [],
     autoZapDuplicates: false,
     autoSnooze72h: false,
+    stats: createDefaultPetStats(),
   };
 }
 
@@ -1216,6 +1261,23 @@ function maybeSpawnBoss(state: PetState, openTabCount: number, now: number): Pet
   return state;
 }
 
+function sanitizePetStats(raw: unknown): PetStats {
+  const defaults = createDefaultPetStats();
+  if (!raw || typeof raw !== 'object') return defaults;
+  const obj = raw as Partial<PetStats>;
+  const safeInt = (val: unknown, fallback = 0): number =>
+    typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.floor(val)) : fallback;
+  return {
+    totalTabsPurged: safeInt(obj.totalTabsPurged),
+    totalDuplicatesZapped: safeInt(obj.totalDuplicatesZapped),
+    totalDomainsTidied: safeInt(obj.totalDomainsTidied),
+    totalWorkspacesFrozen: safeInt(obj.totalWorkspacesFrozen),
+    totalTabsFrozen: safeInt(obj.totalTabsFrozen),
+    longestStreakDays: safeInt(obj.longestStreakDays),
+    peakTabCount: safeInt(obj.peakTabCount),
+  };
+}
+
 function sanitizeWorkspaces(raw: unknown): TabWorkspace[] {
   if (!Array.isArray(raw)) return [];
   const clean: TabWorkspace[] = [];
@@ -1424,6 +1486,7 @@ export async function loadPetState(): Promise<PetState> {
       typeof raw.autoZapDuplicates === 'boolean' ? raw.autoZapDuplicates : false,
     autoSnooze72h:
       typeof raw.autoSnooze72h === 'boolean' ? raw.autoSnooze72h : false,
+    stats: sanitizePetStats(raw.stats),
   };
 }
 
@@ -1513,6 +1576,11 @@ export async function syncTabsAndBadge(
       lastKnownTabCount: openTabCount,
       duplicateCount,
       focusSession: nextFocusSession,
+      stats: {
+        ...state.stats,
+        peakTabCount: Math.max(state.stats.peakTabCount, openTabCount),
+        longestStreakDays: Math.max(state.stats.longestStreakDays, streak.streakDays),
+      },
     };
 
     if (options.removedTabId !== undefined && nextState.activeBoss) {
@@ -1569,6 +1637,11 @@ export async function runHealthTick(): Promise<PetState> {
         lastTick: now,
         lastKnownTabCount: openTabCount,
         duplicateCount,
+        stats: {
+          ...state.stats,
+          peakTabCount: Math.max(state.stats.peakTabCount, openTabCount),
+          longestStreakDays: Math.max(state.stats.longestStreakDays, streak.streakDays),
+        },
       },
       openTabCount,
       now,
@@ -1655,6 +1728,11 @@ export async function purgeStaleTabs(): Promise<PurgeResult> {
       lastKnownTabCount: remainingTabs.length,
       duplicateCount,
       cryoVault: nextCryoVault,
+      stats: {
+        ...state.stats,
+        totalTabsPurged: state.stats.totalTabsPurged + closedCount,
+        longestStreakDays: Math.max(state.stats.longestStreakDays, streak.streakDays),
+      },
     };
 
     if (closedCount > 0 && nextState.activeBoss) {
@@ -1737,6 +1815,11 @@ export async function closeSingleStaleTab(tabId: number): Promise<PurgeResult> {
       lastKnownTabCount: remainingTabs.length,
       duplicateCount,
       cryoVault: nextCryoVault,
+      stats: {
+        ...state.stats,
+        totalTabsPurged: state.stats.totalTabsPurged + (removed ? 1 : 0),
+        longestStreakDays: Math.max(state.stats.longestStreakDays, streak.streakDays),
+      },
     };
 
     if (removed && nextState.activeBoss) {
@@ -1878,6 +1961,11 @@ export async function zapDuplicateTabs(): Promise<ZapResult> {
       tabLastActive: nextTabLastActive,
       lastKnownTabCount: remainingTabs.length,
       duplicateCount,
+      stats: {
+        ...state.stats,
+        totalDuplicatesZapped: state.stats.totalDuplicatesZapped + zappedCount,
+        longestStreakDays: Math.max(state.stats.longestStreakDays, streak.streakDays),
+      },
     };
 
     if (zappedCount > 0 && nextState.activeBoss) {
@@ -2050,6 +2138,11 @@ export async function groupTabsByDomain(): Promise<GroupByDomainResult> {
       tabLastActive: nextTabLastActive,
       lastKnownTabCount: allTabs.length,
       duplicateCount,
+      stats: {
+        ...state.stats,
+        totalDomainsTidied: state.stats.totalDomainsTidied + groupsCreated,
+        longestStreakDays: Math.max(state.stats.longestStreakDays, streak.streakDays),
+      },
     };
 
     if (groupsCreated > 0 && nextState.activeBoss) {
@@ -2673,6 +2766,12 @@ export async function freezeCurrentWorkspace(
       lastKnownTabCount: remainingTabs.length,
       duplicateCount,
       workspaces: nextWorkspaces,
+      stats: {
+        ...state.stats,
+        totalWorkspacesFrozen: state.stats.totalWorkspacesFrozen + 1,
+        totalTabsFrozen: state.stats.totalTabsFrozen + closedCount,
+        longestStreakDays: Math.max(state.stats.longestStreakDays, streak.streakDays),
+      },
     };
 
     if (closedCount > 0 && nextState.activeBoss) {
@@ -2814,6 +2913,11 @@ export async function autoZapWebDuplicatesIfEnabled(): Promise<ZapResult | null>
       tabLastActive: nextTabLastActive,
       lastKnownTabCount: remainingTabs.length,
       duplicateCount,
+      stats: {
+        ...state.stats,
+        totalDuplicatesZapped: state.stats.totalDuplicatesZapped + zappedCount,
+        longestStreakDays: Math.max(state.stats.longestStreakDays, streak.streakDays),
+      },
     };
 
     if (nextState.activeBoss) {
@@ -2890,6 +2994,11 @@ export async function autoSnooze72hTabsIfEnabled(): Promise<PurgeResult | null> 
       lastKnownTabCount: remainingTabs.length,
       duplicateCount,
       cryoVault: nextCryoVault,
+      stats: {
+        ...state.stats,
+        totalTabsPurged: state.stats.totalTabsPurged + closedCount,
+        longestStreakDays: Math.max(state.stats.longestStreakDays, streak.streakDays),
+      },
     };
 
     if (nextState.activeBoss) {

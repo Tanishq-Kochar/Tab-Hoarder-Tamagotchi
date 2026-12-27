@@ -82,6 +82,13 @@ export const SITUATION_PLAYBOOK: GuideItem[] = [
     detail: `Tabby never dies permanently! Use a reserved 🧪 HP Potion (+35 HP) or 💖 Full Elixir for instant heal, or Zap/Purge/Tidy and keep ≤10 tabs (+4 HP & +5 🪙 / ${TICK_PERIOD_MINUTES}m).`,
   },
   {
+    badge: '📊 STATS',
+    tone: 'cyan',
+    title: 'Tab Hygiene Analytics & RAM Saved',
+    detail:
+      'Click 📊 to track your estimated RAM saved, total tabs purged/zapped/frozen, longest streak, peak tab count, focus sprints & bosses slain!',
+  },
+  {
     badge: '🤖 AUTO RULES',
     tone: 'green',
     title: 'Opt-In Auto-Zap & Auto-Snooze (72h+)',

@@ -29,6 +29,8 @@ import {
   computeEvolutionStage,
   computeLevelInfo,
   computeMood,
+  estimateRamSavedMb,
+  formatRamSaved,
   getDailyRewardStatus,
   isPetSleeping,
   loadPetState,
@@ -307,9 +309,9 @@ const CornerOverlay: React.FC = () => {
   const [petState, setPetState] = useState<PetState | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('bubble');
-  const [subView, setSubView] = useState<'main' | 'guide' | 'customize' | 'designer' | 'shop'>(
-    'main',
-  );
+  const [subView, setSubView] = useState<
+    'main' | 'guide' | 'customize' | 'designer' | 'shop' | 'stats'
+  >('main');
   const [nameDraft, setNameDraft] = useState('Tabby');
   const [wsNameDraft, setWsNameDraft] = useState('');
   const [prefs, setPrefs] = useState<WidgetPrefs>(DEFAULT_PREFS);
@@ -1068,6 +1070,11 @@ const CornerOverlay: React.FC = () => {
   const evolution = computeEvolutionProgress(petState.xp);
   const levelInfo = computeLevelInfo(petState.xp);
   const dailyStatus = getDailyRewardStatus(petState);
+  const ramSavedMb = estimateRamSavedMb(petState.stats);
+  const totalClearedTabs =
+    petState.stats.totalTabsPurged +
+    petState.stats.totalDuplicatesZapped +
+    petState.stats.totalTabsFrozen;
   const stage = evolution.stage;
   const sleeping = isPetSleeping(petState);
   const accentColor = sleeping ? '#818cf8' : MOOD_COLORS[mood];
@@ -1399,6 +1406,19 @@ const CornerOverlay: React.FC = () => {
               <button
                 type="button"
                 className="tht-icon-btn"
+                onClick={() => setSubView((prev) => (prev === 'stats' ? 'main' : 'stats'))}
+                title={subView === 'stats' ? 'Back to Tabby' : 'Tab Hygiene Analytics & RAM Saved'}
+                aria-label="Open Tab Hygiene Stats"
+                style={{
+                  borderColor: subView === 'stats' ? '#22c55e' : '#334155',
+                  background: subView === 'stats' ? 'rgba(34, 197, 94, 0.2)' : '#131c2e',
+                }}
+              >
+                📊
+              </button>
+              <button
+                type="button"
+                className="tht-icon-btn"
                 onClick={() =>
                   setSubView((prev) => (prev === 'customize' ? 'main' : 'customize'))
                 }
@@ -1501,8 +1521,100 @@ const CornerOverlay: React.FC = () => {
               paddingRight: '2px',
             }}
           >
-          {/* Shop / Designer / Customize / Care Guide / Normal panel body */}
-          {subView === 'shop' ? (
+          {/* Stats / Shop / Designer / Customize / Care Guide / Normal panel body */}
+          {subView === 'stats' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
+              <div
+                style={{
+                  padding: '10px',
+                  borderRadius: '8px',
+                  border: '1.5px solid #22c55e',
+                  background:
+                    'linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(56, 189, 248, 0.16))',
+                  textAlign: 'center',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                }}
+              >
+                <div style={{ fontSize: '11px', fontWeight: 800, color: '#bbf7d0' }}>
+                  🧠 ESTIMATED RAM SAVED
+                </div>
+                <div style={{ fontSize: '22px', fontWeight: 900, color: '#ffffff' }}>
+                  {formatRamSaved(ramSavedMb)}
+                </div>
+                <div style={{ fontSize: '11px', color: '#cbd5e1' }}>
+                  {totalClearedTabs} {totalClearedTabs === 1 ? 'tab' : 'tabs'} cleared (~65 MB/tab)
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(115px, 1fr))',
+                  gap: '6px',
+                }}
+              >
+                {[
+                  { label: '⚰ Purged', val: String(petState.stats.totalTabsPurged) },
+                  { label: '⚡ Zapped', val: String(petState.stats.totalDuplicatesZapped) },
+                  { label: '🗂 Tidied', val: String(petState.stats.totalDomainsTidied) },
+                  { label: '🧊 Frozen', val: String(petState.stats.totalWorkspacesFrozen) },
+                  {
+                    label: '🔥 Best Streak',
+                    val: `${Math.max(petState.stats.longestStreakDays, petState.streakDays)}d`,
+                  },
+                  {
+                    label: '📈 Peak Tabs',
+                    val: String(Math.max(petState.stats.peakTabCount, tabCount)),
+                  },
+                  { label: '🍅 Focus Done', val: String(petState.focusCompletedCount) },
+                  { label: '🏆 Bosses Slain', val: String(petState.bossesDefeatedCount) },
+                ].map((stat) => (
+                  <div
+                    key={stat.label}
+                    style={{
+                      padding: '8px 6px',
+                      borderRadius: '6px',
+                      background: '#0f172a',
+                      border: '1px solid #1e293b',
+                      textAlign: 'center',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '2px',
+                    }}
+                  >
+                    <span style={{ fontSize: '16px', fontWeight: 900, color: '#f8fafc' }}>
+                      {stat.val}
+                    </span>
+                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#94a3b8' }}>
+                      {stat.label}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                className="tht-mini-btn"
+                onClick={() => setSubView('main')}
+                style={{
+                  width: '100%',
+                  padding: '8px 10px',
+                  borderRadius: '6px',
+                  border: '1px solid #38bdf8',
+                  background: 'rgba(56, 189, 248, 0.16)',
+                  color: '#e0f2fe',
+                  fontFamily: 'inherit',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                ← Back to {petState.name}
+              </button>
+            </div>
+          ) : subView === 'shop' ? (
             <div
               style={{
                 display: 'flex',
