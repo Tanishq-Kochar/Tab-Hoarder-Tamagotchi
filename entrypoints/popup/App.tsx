@@ -11,6 +11,8 @@ import {
   DAILY_REWARD_TIERS,
   FOCUS_PRESETS,
   HP_POTION_HEAL,
+  MAX_HEALTHY_TAB_LIMIT,
+  MIN_HEALTHY_TAB_LIMIT,
   MOOD_COLORS,
   MOOD_LABELS,
   PET_ACCESSORIES,
@@ -42,6 +44,7 @@ import {
   saveCustomSprite,
   setAutomationRules,
   setCornerOverlayEnabled,
+  setHealthyTabLimit,
   setSleepMode,
   setSoundEnabled,
   startFocusSession,
@@ -566,6 +569,15 @@ export default function App() {
     }
   };
 
+  const handleTabLimitChange = async (nextLimit: number) => {
+    try {
+      const updated = await setHealthyTabLimit(nextLimit);
+      setPetState(updated);
+    } catch {
+      showToast('Could not update tab limit goal.');
+    }
+  };
+
   const handleToggleSound = async () => {
     try {
       const nextEnabled = !petState.soundEnabled;
@@ -762,7 +774,7 @@ export default function App() {
     showToast(line);
   };
 
-  const mood = computeMood(petState.hp, tabCount);
+  const mood = computeMood(petState.hp, tabCount, petState.healthyTabLimit);
   const moodColor = MOOD_COLORS[mood];
   const sleeping = isPetSleeping(petState);
   const siteReaction = getSiteReaction(activeTabUrl, {
@@ -1784,6 +1796,28 @@ export default function App() {
           </div>
         )}
       </section>
+
+      <footer className="overlay-toggle-row goal-slider-row">
+        <div className="goal-slider-top">
+          <div className="overlay-toggle-label">
+            <span className="overlay-toggle-title">🎯 Healthy Tab Goal</span>
+            <span className="overlay-toggle-sub">
+              Auto-heal ≤ {petState.healthyTabLimit} tabs · Streak ≤ {petState.healthyTabLimit + 5}
+            </span>
+          </div>
+          <span className="goal-limit-pill">≤ {petState.healthyTabLimit}</span>
+        </div>
+        <input
+          type="range"
+          className="goal-slider"
+          min={MIN_HEALTHY_TAB_LIMIT}
+          max={MAX_HEALTHY_TAB_LIMIT}
+          step={1}
+          value={petState.healthyTabLimit}
+          onChange={(e) => void handleTabLimitChange(Number(e.target.value))}
+          aria-label="Healthy tab limit goal"
+        />
+      </footer>
 
       <footer className="overlay-toggle-row">
         <div className="overlay-toggle-label">

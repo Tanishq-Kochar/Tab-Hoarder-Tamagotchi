@@ -301,6 +301,7 @@ export interface PetState {
   workspaces: TabWorkspace[];
   autoZapDuplicates: boolean;
   autoSnooze72h: boolean;
+  healthyTabLimit: number;
   stats: PetStats;
 }
 
@@ -358,6 +359,9 @@ export const TICK_PERIOD_MINUTES = 15;
 export const STALE_THRESHOLD_MS = 48 * 60 * 60 * 1000; // 48 hours
 export const AUTO_SNOOZE_THRESHOLD_MS = 72 * 60 * 60 * 1000; // 72 hours
 export const LOW_TAB_STREAK_LIMIT = 15;
+export const DEFAULT_HEALTHY_TAB_LIMIT = 10;
+export const MIN_HEALTHY_TAB_LIMIT = 5;
+export const MAX_HEALTHY_TAB_LIMIT = 25;
 export const HP_PER_PURGED_TAB = 5;
 export const XP_PER_PURGED_TAB = 15;
 export const COINS_PER_PURGED_TAB = 10;
@@ -696,6 +700,7 @@ export function createDefaultPetState(now = Date.now()): PetState {
     workspaces: [],
     autoZapDuplicates: false,
     autoSnooze72h: false,
+    healthyTabLimit: DEFAULT_HEALTHY_TAB_LIMIT,
     stats: createDefaultPetStats(),
   };
 }
@@ -720,18 +725,26 @@ export function clampHp(hp: number): number {
 }
 
 /**
- * Derives Tabby's current mood from HP and open tab count thresholds.
+ * Derives Tabby's current mood from HP, open tab count, and the user's healthy tab goal.
  */
-export function computeMood(hp: number, openTabCount: number): PetMood {
+export function computeMood(
+  hp: number,
+  openTabCount: number,
+  healthyLimit = DEFAULT_HEALTHY_TAB_LIMIT,
+): PetMood {
   const safeHp = Number.isFinite(hp) ? hp : 0;
   const safeCount = Number.isFinite(openTabCount) ? openTabCount : 0;
-  if (safeHp <= 20 || safeCount > 40) {
+  const limit = Number.isFinite(healthyLimit)
+    ? Math.max(MIN_HEALTHY_TAB_LIMIT, Math.min(MAX_HEALTHY_TAB_LIMIT, Math.round(healthyLimit)))
+    : DEFAULT_HEALTHY_TAB_LIMIT;
+
+  if (safeHp <= 20 || safeCount > limit + 30) {
     return 'critical';
   }
-  if (safeHp <= 45 || safeCount >= 26) {
+  if (safeHp <= 45 || safeCount > limit + 15) {
     return 'sick';
   }
-  if (safeHp <= 75 || safeCount >= 11) {
+  if (safeHp <= 75 || safeCount > limit) {
     return 'sweating';
   }
   return 'happy';
@@ -828,7 +841,11 @@ export function updateStreakForTabCount(
   openTabCount: number,
   now = Date.now(),
 ): Pick<PetState, 'streakDays' | 'lastStreakDate'> {
-  if (openTabCount > LOW_TAB_STREAK_LIMIT) {
+  const streakLimit = Math.max(
+    LOW_TAB_STREAK_LIMIT,
+    (Number.isFinite(state.healthyTabLimit) ? state.healthyTabLimit : DEFAULT_HEALTHY_TAB_LIMIT) + 5,
+  );
+  if (openTabCount > streakLimit) {
     return {
       streakDays: 0,
       lastStreakDate: null,
@@ -857,14 +874,20 @@ export function updateStreakForTabCount(
   };
 }
 
-export function getTickDeltas(openTabCount: number): { hpDelta: number; xpDelta: number } {
-  if (openTabCount <= 10) {
+export function getTickDeltas(
+  openTabCount: number,
+  healthyLimit = DEFAULT_HEALTHY_TAB_LIMIT,
+): { hpDelta: number; xpDelta: number } {
+  const limit = Number.isFinite(healthyLimit)
+    ? Math.max(MIN_HEALTHY_TAB_LIMIT, Math.min(MAX_HEALTHY_TAB_LIMIT, Math.round(healthyLimit)))
+    : DEFAULT_HEALTHY_TAB_LIMIT;
+  if (openTabCount <= limit) {
     return { hpDelta: 4, xpDelta: 10 };
   }
-  if (openTabCount <= 25) {
+  if (openTabCount <= limit + 15) {
     return { hpDelta: -2, xpDelta: 0 };
   }
-  if (openTabCount <= 40) {
+  if (openTabCount <= limit + 30) {
     return { hpDelta: -6, xpDelta: 0 };
   }
   return { hpDelta: -12, xpDelta: 0 };
@@ -1486,6 +1509,13 @@ export async function loadPetState(): Promise<PetState> {
       typeof raw.autoZapDuplicates === 'boolean' ? raw.autoZapDuplicates : false,
     autoSnooze72h:
       typeof raw.autoSnooze72h === 'boolean' ? raw.autoSnooze72h : false,
+    healthyTabLimit:
+      typeof raw.healthyTabLimit === 'number' && Number.isFinite(raw.healthyTabLimit)
+        ? Math.max(
+            MIN_HEALTHY_TAB_LIMIT,
+            Math.min(MAX_HEALTHY_TAB_LIMIT, Math.round(raw.healthyTabLimit)),
+          )
+        : DEFAULT_HEALTHY_TAB_LIMIT,
     stats: sanitizePetStats(raw.stats),
   };
 }
@@ -1505,9 +1535,13 @@ export async function savePetState(state: PetState): Promise<void> {
 /**
  * Updates the Chrome toolbar action badge with the current tab count and mood color.
  */
-export async function updateActionBadge(tabCount: number, hp: number): Promise<void> {
+export async function updateActionBadge(
+  tabCount: number,
+  hp: number,
+  healthyLimit = DEFAULT_HEALTHY_TAB_LIMIT,
+): Promise<void> {
   if (!chrome?.action) return;
-  const mood = computeMood(hp, tabCount);
+  const mood = computeMood(hp, tabCount, healthyLimit);
   const badgeText = tabCount > 999 ? '999+' : String(Math.max(0, tabCount));
 
   try {
@@ -1590,7 +1624,7 @@ export async function syncTabsAndBadge(
     }
 
     await savePetState(nextState);
-    await updateActionBadge(openTabCount, nextState.hp);
+    await updateActionBadge(openTabCount, nextState.hp, nextState.healthyTabLimit);
 
     return { state: nextState, tabs };
   });
@@ -1605,13 +1639,13 @@ export async function runHealthTick(): Promise<PetState> {
     const [state, tabs] = await Promise.all([loadPetState(), queryAllTabsSafely()]);
     const openTabCount = tabs.length;
 
-    const { hpDelta: rawHpDelta, xpDelta } = getTickDeltas(openTabCount);
+    const { hpDelta: rawHpDelta, xpDelta } = getTickDeltas(openTabCount, state.healthyTabLimit);
     const sleeping = isPetSleeping(state, now);
     // While resting in Sleep / Night Mode, negative HP drain is halved
     const hpDelta = sleeping && rawHpDelta < 0 ? Math.ceil(rawHpDelta / 2) : rawHpDelta;
     const nextHp = clampHp(state.hp + hpDelta);
     const nextXp = Math.max(0, state.xp + xpDelta);
-    const coinsDelta = openTabCount <= 10 ? COINS_PER_HEALTHY_TICK : 0;
+    const coinsDelta = openTabCount <= state.healthyTabLimit ? COINS_PER_HEALTHY_TICK : 0;
     const nextCoins = state.coins + coinsDelta;
     const streak = updateStreakForTabCount(state, openTabCount, now);
 
@@ -2859,6 +2893,26 @@ export async function setAutomationRules(patch: {
       ...(patch.autoSnooze72h !== undefined ? { autoSnooze72h: patch.autoSnooze72h } : {}),
     };
     await savePetState(nextState);
+    return nextState;
+  });
+}
+
+/**
+ * Updates the user's personalized healthy tab limit goal (`5–25` tabs)
+ * and refreshes the toolbar badge mood color immediately.
+ */
+export async function setHealthyTabLimit(limit: number): Promise<PetState> {
+  return enqueueMutation(async () => {
+    const state = await loadPetState();
+    const clamped = Number.isFinite(limit)
+      ? Math.max(MIN_HEALTHY_TAB_LIMIT, Math.min(MAX_HEALTHY_TAB_LIMIT, Math.round(limit)))
+      : DEFAULT_HEALTHY_TAB_LIMIT;
+    const nextState: PetState = {
+      ...state,
+      healthyTabLimit: clamped,
+    };
+    await savePetState(nextState);
+    await updateActionBadge(nextState.lastKnownTabCount, nextState.hp, nextState.healthyTabLimit);
     return nextState;
   });
 }

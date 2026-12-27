@@ -82,6 +82,13 @@ export const SITUATION_PLAYBOOK: GuideItem[] = [
     detail: `Tabby never dies permanently! Use a reserved 🧪 HP Potion (+35 HP) or 💖 Full Elixir for instant heal, or Zap/Purge/Tidy and keep ≤10 tabs (+4 HP & +5 🪙 / ${TICK_PERIOD_MINUTES}m).`,
   },
   {
+    badge: '🎯 TAB GOAL',
+    tone: 'cyan',
+    title: 'Customize Your Healthy Tab Limit (5–25)',
+    detail:
+      'Use the 🎯 Healthy Tab Goal slider to set your personal target. Staying at or under your goal auto-heals Tabby (+4 HP, +10 XP, +5 🪙) every 15m!',
+  },
+  {
     badge: '📊 STATS',
     tone: 'cyan',
     title: 'Tab Hygiene Analytics & RAM Saved',

@@ -12,6 +12,8 @@ import {
   DAILY_REWARD_TIERS,
   FOCUS_PRESETS,
   HP_POTION_HEAL,
+  MAX_HEALTHY_TAB_LIMIT,
+  MIN_HEALTHY_TAB_LIMIT,
   MOOD_COLORS,
   MOOD_LABELS,
   OVERLAY_HP_THRESHOLD,
@@ -36,6 +38,7 @@ import {
   loadPetState,
   saveCustomSprite,
   setAutomationRules,
+  setHealthyTabLimit,
   setSleepMode,
   startFocusSession,
   summonBossBattle,
@@ -1040,6 +1043,15 @@ const CornerOverlay: React.FC = () => {
     }
   };
 
+  const handleWidgetTabLimitChange = async (nextLimit: number) => {
+    try {
+      const updated = await setHealthyTabLimit(nextLimit);
+      setPetState(updated);
+    } catch {
+      showNotice('Could not update tab goal.', 'warn');
+    }
+  };
+
   const handleWidgetUsePowerUp = async (kind: 'potion' | 'elixir') => {
     try {
       const res = await useHpPowerUp(kind);
@@ -1066,7 +1078,7 @@ const CornerOverlay: React.FC = () => {
   }
 
   const tabCount = petState.lastKnownTabCount;
-  const mood = computeMood(petState.hp, tabCount);
+  const mood = computeMood(petState.hp, tabCount, petState.healthyTabLimit);
   const evolution = computeEvolutionProgress(petState.xp);
   const levelInfo = computeLevelInfo(petState.xp);
   const dailyStatus = getDailyRewardStatus(petState);
@@ -2681,6 +2693,47 @@ const CornerOverlay: React.FC = () => {
               </button>
             </div>
           </div>
+
+          {/* Full Mode: Healthy Tab Goal Slider + Auto Rules */}
+          {isFull && (
+            <div
+              style={{
+                padding: '7px 9px',
+                borderRadius: '7px',
+                background: '#0f172a',
+                border: '1px solid #1e293b',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '5px',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                  color: '#e2e8f0',
+                }}
+              >
+                <span>🎯 Healthy Tab Goal</span>
+                <span style={{ color: '#38bdf8', fontWeight: 800 }}>
+                  ≤ {petState.healthyTabLimit} tabs
+                </span>
+              </div>
+              <input
+                type="range"
+                min={MIN_HEALTHY_TAB_LIMIT}
+                max={MAX_HEALTHY_TAB_LIMIT}
+                step={1}
+                value={petState.healthyTabLimit}
+                onChange={(e) => void handleWidgetTabLimitChange(Number(e.target.value))}
+                aria-label="Healthy tab limit goal"
+                style={{ width: '100%', accentColor: '#38bdf8', cursor: 'pointer' }}
+              />
+            </div>
+          )}
 
           {/* Full Mode: Auto-Zap & Auto-Snooze Quick Toggles */}
           {isFull && (
