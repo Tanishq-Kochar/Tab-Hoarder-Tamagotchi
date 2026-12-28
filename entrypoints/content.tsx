@@ -25,6 +25,7 @@ import {
   STORAGE_KEY,
   buyShopItem,
   cancelFocusSession,
+  claimAchievementReward,
   claimDailyQuest,
   claimDailyReward,
   completeFocusSession,
@@ -69,6 +70,7 @@ import {
   type GuideItem,
 } from '../utils/guideContent';
 import { getSiteReaction } from '../utils/siteReactions';
+import { evaluateAchievements, type EvaluatedAchievement } from '../utils/achievements';
 
 const TONE_HEX: Record<GuideItem['tone'], string> = {
   green: '#4ade80',
@@ -946,6 +948,20 @@ const CornerOverlay: React.FC = () => {
     }
   };
 
+  const handleWidgetClaimAchievement = async (badge: EvaluatedAchievement) => {
+    try {
+      const res = await claimAchievementReward(badge.id, badge.rewardCoins, badge.rewardXp);
+      setPetState(res.state);
+      if (res.claimed) {
+        triggerReaction();
+        triggerBurst(`🏆 +${badge.rewardCoins}🪙`);
+        showNotice(`🏆 Trophy Claimed: ${badge.title}!`, 'happy');
+      }
+    } catch {
+      showNotice('Could not claim trophy.', 'warn');
+    }
+  };
+
   const handleWidgetBuy = async (itemId: ShopItemId) => {
     try {
       const res = await buyShopItem(itemId);
@@ -1106,6 +1122,9 @@ const CornerOverlay: React.FC = () => {
     (q) => !q.claimed && q.progress >= q.target,
   );
   const hasShopAlert = dailyStatus.canClaim || claimableQuests.length > 0;
+  const achievements = evaluateAchievements(petState);
+  const claimableAchievements = achievements.filter((a) => a.canClaim);
+  const unlockedAchievementsCount = achievements.filter((a) => a.unlocked).length;
   const ramSavedMb = estimateRamSavedMb(petState.stats);
   const totalClearedTabs =
     petState.stats.totalTabsPurged +
@@ -1442,14 +1461,24 @@ const CornerOverlay: React.FC = () => {
                 type="button"
                 className="tht-icon-btn"
                 onClick={() => setSubView((prev) => (prev === 'stats' ? 'main' : 'stats'))}
-                title={subView === 'stats' ? 'Back to Tabby' : 'Tab Hygiene Analytics & RAM Saved'}
-                aria-label="Open Tab Hygiene Stats"
+                title={
+                  claimableAchievements.length > 0
+                    ? `${claimableAchievements.length} Trophy Ready! + Stats & RAM Saved`
+                    : 'Tab Hygiene Analytics & Trophy Case'
+                }
+                aria-label="Open Tab Hygiene Stats and Trophy Case"
                 style={{
-                  borderColor: subView === 'stats' ? '#22c55e' : '#334155',
-                  background: subView === 'stats' ? 'rgba(34, 197, 94, 0.2)' : '#131c2e',
+                  borderColor:
+                    subView === 'stats' || claimableAchievements.length > 0
+                      ? '#facc15'
+                      : '#334155',
+                  background:
+                    subView === 'stats' || claimableAchievements.length > 0
+                      ? 'rgba(250, 204, 21, 0.2)'
+                      : '#131c2e',
                 }}
               >
-                📊
+                {claimableAchievements.length > 0 ? '🏆' : '📊'}
               </button>
               <button
                 type="button"
@@ -1625,6 +1654,78 @@ const CornerOverlay: React.FC = () => {
                     <span style={{ fontSize: '11px', fontWeight: 700, color: '#94a3b8' }}>
                       {stat.label}
                     </span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Trophy Case inside PiP Stats View */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  color: '#fde047',
+                  marginTop: '4px',
+                }}
+              >
+                <span>🏆 TROPHY CASE</span>
+                <span>
+                  {unlockedAchievementsCount}/{achievements.length}
+                </span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {achievements.map((badge) => (
+                  <div
+                    key={badge.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '7px 9px',
+                      borderRadius: '6px',
+                      background: badge.canClaim ? 'rgba(250, 204, 21, 0.12)' : '#0f172a',
+                      border: `1px solid ${badge.canClaim ? '#facc15' : '#1e293b'}`,
+                      opacity: badge.unlocked ? 1 : 0.55,
+                    }}
+                  >
+                    <span style={{ fontSize: '16px', flexShrink: 0 }}>
+                      {badge.unlocked ? badge.emoji : '🔒'}
+                    </span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: '12px', fontWeight: 800, color: '#f8fafc' }}>
+                        {badge.title}
+                      </div>
+                      <div style={{ fontSize: '10.5px', color: '#94a3b8' }}>{badge.description}</div>
+                    </div>
+                    {badge.canClaim ? (
+                      <button
+                        type="button"
+                        className="tht-mini-btn"
+                        onClick={() => void handleWidgetClaimAchievement(badge)}
+                        style={{
+                          flexShrink: 0,
+                          padding: '4px 8px',
+                          borderRadius: '4px',
+                          border: '1px solid #fde047',
+                          background: '#eab308',
+                          color: '#422006',
+                          fontFamily: 'inherit',
+                          fontSize: '11px',
+                          fontWeight: 900,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        +{badge.rewardCoins}🪙
+                      </button>
+                    ) : badge.claimed ? (
+                      <span style={{ color: '#4ade80', fontWeight: 800, fontSize: '12px' }}>✓</span>
+                    ) : (
+                      <span style={{ color: '#64748b', fontSize: '10.5px' }}>
+                        +{badge.rewardCoins}🪙
+                      </span>
+                    )}
                   </div>
                 ))}
               </div>

@@ -96,11 +96,11 @@ export const SITUATION_PLAYBOOK: GuideItem[] = [
       'Use the 🎯 Healthy Tab Goal slider to set your personal target. Staying at or under your goal auto-heals Tabby (+4 HP, +10 XP, +5 🪙) every 15m!',
   },
   {
-    badge: '📊 STATS',
-    tone: 'cyan',
-    title: 'Tab Hygiene Analytics & RAM Saved',
+    badge: '🏆 TROPHIES',
+    tone: 'amber',
+    title: '10 Unlockable Badges & Analytics (📊 / 🏆)',
     detail:
-      'Click 📊 to track your estimated RAM saved, total tabs purged/zapped/frozen, longest streak, peak tab count, focus sprints & bosses slain!',
+      'Open 📊/🏆 to track estimated RAM saved, lifetime stats, and claim Coin + XP bounties for 10 Trophy Case achievements!',
   },
   {
     badge: '🤖 AUTO RULES',

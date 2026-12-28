@@ -304,6 +304,7 @@ export interface PetState {
   healthyTabLimit: number;
   stats: PetStats;
   dailyQuests: DailyQuestsState;
+  claimedAchievements: string[];
 }
 
 export interface StaleTabInfo {
@@ -833,6 +834,7 @@ export function createDefaultPetState(now = Date.now()): PetState {
     healthyTabLimit: DEFAULT_HEALTHY_TAB_LIMIT,
     stats: createDefaultPetStats(),
     dailyQuests: createDailyQuestsForDate(formatLocalDateKey(now)),
+    claimedAchievements: [],
   };
 }
 
@@ -1705,6 +1707,13 @@ export async function loadPetState(): Promise<PetState> {
         : DEFAULT_HEALTHY_TAB_LIMIT,
     stats: sanitizePetStats(raw.stats),
     dailyQuests: sanitizeDailyQuests(raw.dailyQuests),
+    claimedAchievements: Array.isArray(raw.claimedAchievements)
+      ? Array.from(
+          new Set(
+            raw.claimedAchievements.filter((id): id is string => typeof id === 'string' && id.length > 0),
+          ),
+        )
+      : [],
   };
 }
 
@@ -3171,6 +3180,32 @@ export async function claimDailyQuest(
 
     await savePetState(nextState);
     return { claimed: true, quest: { ...targetQuest, claimed: true }, state: nextState };
+  });
+}
+
+/**
+ * Marks a Trophy Case achievement as claimed and awards its Coin & XP bounty once.
+ */
+export async function claimAchievementReward(
+  achievementId: string,
+  rewardCoins: number,
+  rewardXp: number,
+): Promise<{ claimed: boolean; state: PetState }> {
+  return enqueueMutation(async () => {
+    const state = await loadPetState();
+    if (!achievementId || state.claimedAchievements.includes(achievementId)) {
+      return { claimed: false, state };
+    }
+    const safeCoins = Number.isFinite(rewardCoins) ? Math.max(0, Math.floor(rewardCoins)) : 0;
+    const safeXp = Number.isFinite(rewardXp) ? Math.max(0, Math.floor(rewardXp)) : 0;
+    const nextState: PetState = {
+      ...state,
+      coins: state.coins + safeCoins,
+      xp: state.xp + safeXp,
+      claimedAchievements: [...state.claimedAchievements, achievementId],
+    };
+    await savePetState(nextState);
+    return { claimed: true, state: nextState };
   });
 }
 

@@ -1830,3 +1830,57 @@ body {
   font-size: 10px;
   color: #64748b;
 }
+
+/* Trophy Case */
+.stats-panel {
+  max-height: 440px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.trophy-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.trophy-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #0b1120;
+  border: 1px solid #1e293b;
+}
+
+.trophy-ready {
+  border-color: #facc15;
+  background: rgba(250, 204, 21, 0.1);
+}
+
+.trophy-locked {
+  opacity: 0.55;
+}
+
+.trophy-emoji {
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.trophy-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.trophy-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.trophy-desc {
+  font-size: 10px;
+  color: #94a3b8;
+  line-height: 1.3;
+}

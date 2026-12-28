@@ -23,6 +23,7 @@ import {
   STORAGE_KEY,
   buyShopItem,
   cancelFocusSession,
+  claimAchievementReward,
   claimDailyQuest,
   claimDailyReward,
   closeSingleStaleTab,
@@ -77,6 +78,7 @@ import {
   type GuideItem,
 } from '../../utils/guideContent';
 import { getSiteReaction } from '../../utils/siteReactions';
+import { evaluateAchievements, type EvaluatedAchievement } from '../../utils/achievements';
 
 interface SegmentedBarProps {
   label: string;
@@ -666,6 +668,29 @@ export default function App() {
     }
   };
 
+  const handleClaimAchievement = async (badge: EvaluatedAchievement) => {
+    try {
+      const prevLevel = computeLevelInfo(petState.xp).level;
+      const result = await claimAchievementReward(badge.id, badge.rewardCoins, badge.rewardXp);
+      setPetState(result.state);
+      if (result.claimed) {
+        const nextLevel = computeLevelInfo(result.state.xp).level;
+        triggerFeedBurst(0, badge.rewardXp);
+        if (nextLevel > prevLevel) {
+          playEvolutionFanfare(result.state.soundEnabled);
+          showToast(
+            `🏆 ${badge.title} & Lv.${nextLevel}! +${badge.rewardCoins} 🪙, +${badge.rewardXp} XP!`,
+          );
+        } else {
+          playEvolutionFanfare(result.state.soundEnabled);
+          showToast(`🏆 Trophy Claimed: ${badge.title} (+${badge.rewardCoins} 🪙, +${badge.rewardXp} XP)!`);
+        }
+      }
+    } catch {
+      showToast('Could not claim trophy right now.');
+    }
+  };
+
   const handleBuyItem = async (itemId: ShopItemId) => {
     try {
       const prevLevel = computeLevelInfo(petState.xp).level;
@@ -815,6 +840,9 @@ export default function App() {
     (q) => !q.claimed && q.progress >= q.target,
   );
   const hasShopAlert = dailyStatus.canClaim || claimableQuests.length > 0;
+  const achievements = evaluateAchievements(petState);
+  const claimableAchievements = achievements.filter((a) => a.canClaim);
+  const unlockedAchievementsCount = achievements.filter((a) => a.unlocked).length;
   const ramSavedMb = estimateRamSavedMb(petState.stats);
   const totalClearedTabs =
     petState.stats.totalTabsPurged +
@@ -894,15 +922,19 @@ export default function App() {
             </button>
             <button
               type="button"
-              className={`guide-toggle-btn ${activePanel === 'stats' ? 'guide-active' : ''}`}
+              className={`guide-toggle-btn ${activePanel === 'stats' ? 'guide-active' : ''} ${claimableAchievements.length > 0 ? 'shop-notify-btn' : ''}`}
               onClick={() => setActivePanel((prev) => (prev === 'stats' ? 'hud' : 'stats'))}
               aria-label={
                 activePanel === 'stats' ? 'Close Tab Hygiene Stats' : 'Open Tab Hygiene Stats'
               }
               aria-pressed={activePanel === 'stats'}
-              title="Tab Hygiene Analytics & RAM Saved"
+              title={
+                claimableAchievements.length > 0
+                  ? `${claimableAchievements.length} Trophy Ready! + Stats & RAM Saved`
+                  : 'Tab Hygiene Analytics & Trophy Case'
+              }
             >
-              📊
+              {claimableAchievements.length > 0 ? '🏆' : '📊'}
             </button>
             <button
               type="button"
@@ -1005,6 +1037,43 @@ export default function App() {
             <div className="stats-card">
               <span className="stats-card-val">{petState.bossesDefeatedCount}</span>
               <span className="stats-card-label">🏆 Bosses Slain</span>
+            </div>
+          </div>
+
+          {/* Trophy Case / Achievements */}
+          <div className="shop-block">
+            <div className="shop-block-header">
+              <span className="custom-label">🏆 Trophy Case</span>
+              <span className="daily-day-tag">
+                {unlockedAchievementsCount}/{achievements.length}
+              </span>
+            </div>
+            <div className="trophy-list">
+              {achievements.map((badge) => (
+                <div
+                  key={badge.id}
+                  className={`trophy-item ${badge.canClaim ? 'trophy-ready' : ''} ${!badge.unlocked ? 'trophy-locked' : ''}`}
+                >
+                  <span className="trophy-emoji">{badge.unlocked ? badge.emoji : '🔒'}</span>
+                  <div className="trophy-info">
+                    <div className="trophy-title">{badge.title}</div>
+                    <div className="trophy-desc">{badge.description}</div>
+                  </div>
+                  {badge.canClaim ? (
+                    <button
+                      type="button"
+                      className="quest-claim-btn"
+                      onClick={() => void handleClaimAchievement(badge)}
+                    >
+                      +{badge.rewardCoins}🪙
+                    </button>
+                  ) : badge.claimed ? (
+                    <span className="quest-done-tag">✓</span>
+                  ) : (
+                    <span className="quest-pending-tag">+{badge.rewardCoins}🪙</span>
+                  )}
+                </div>
+              ))}
             </div>
           </div>
 
