@@ -303,6 +303,7 @@ export interface PetState {
   autoSnooze72h: boolean;
   healthyTabLimit: number;
   stats: PetStats;
+  dailyQuests: DailyQuestsState;
 }
 
 export interface StaleTabInfo {
@@ -447,6 +448,35 @@ export interface RestoreWorkspaceResult {
   restored: boolean;
   openedCount: number;
   workspace?: TabWorkspace;
+  state: PetState;
+}
+
+export type DailyQuestKind =
+  | 'close_tabs'
+  | 'zap_dupes'
+  | 'tidy_domain'
+  | 'focus_sprint'
+  | 'purge_or_freeze';
+
+export interface DailyQuest {
+  id: string;
+  kind: DailyQuestKind;
+  title: string;
+  target: number;
+  progress: number;
+  rewardCoins: number;
+  rewardXp: number;
+  claimed: boolean;
+}
+
+export interface DailyQuestsState {
+  dateKey: string;
+  quests: DailyQuest[];
+}
+
+export interface DailyQuestClaimResult {
+  claimed: boolean;
+  quest?: DailyQuest;
   state: PetState;
 }
 
@@ -669,6 +699,106 @@ export function createDefaultCustomSprite(): string[] {
   return cells;
 }
 
+export function createDailyQuestsForDate(dateKey: string): DailyQuestsState {
+  // Deterministic day seed so today's 3 quests stay stable across reloads
+  let hash = 0;
+  for (let i = 0; i < dateKey.length; i++) {
+    hash = (hash * 31 + dateKey.charCodeAt(i)) | 0;
+  }
+  const parityA = Math.abs(hash) % 2;
+  const parityB = Math.abs(hash >> 1) % 2;
+
+  const quest1: DailyQuest = {
+    id: `${dateKey}-q1`,
+    kind: 'close_tabs',
+    title: 'Close 5 tabs today',
+    target: 5,
+    progress: 0,
+    rewardCoins: 35,
+    rewardXp: 40,
+    claimed: false,
+  };
+
+  const quest2: DailyQuest =
+    parityA === 0
+      ? {
+          id: `${dateKey}-q2`,
+          kind: 'zap_dupes',
+          title: 'Zap 2 duplicate tabs',
+          target: 2,
+          progress: 0,
+          rewardCoins: 45,
+          rewardXp: 55,
+          claimed: false,
+        }
+      : {
+          id: `${dateKey}-q2`,
+          kind: 'tidy_domain',
+          title: 'Tidy 1 domain group',
+          target: 1,
+          progress: 0,
+          rewardCoins: 40,
+          rewardXp: 50,
+          claimed: false,
+        };
+
+  const quest3: DailyQuest =
+    parityB === 0
+      ? {
+          id: `${dateKey}-q3`,
+          kind: 'focus_sprint',
+          title: 'Complete 1 Focus Sprint',
+          target: 1,
+          progress: 0,
+          rewardCoins: 60,
+          rewardXp: 80,
+          claimed: false,
+        }
+      : {
+          id: `${dateKey}-q3`,
+          kind: 'purge_or_freeze',
+          title: 'Purge 2 stale tabs or Freeze a session',
+          target: 2,
+          progress: 0,
+          rewardCoins: 55,
+          rewardXp: 70,
+          claimed: false,
+        };
+
+  return {
+    dateKey,
+    quests: [quest1, quest2, quest3],
+  };
+}
+
+export function getActiveDailyQuests(state: PetState, now = Date.now()): DailyQuestsState {
+  const today = formatLocalDateKey(now);
+  if (state.dailyQuests && state.dailyQuests.dateKey === today && state.dailyQuests.quests.length > 0) {
+    return state.dailyQuests;
+  }
+  return createDailyQuestsForDate(today);
+}
+
+function advanceDailyQuests(
+  state: PetState,
+  increments: Partial<Record<DailyQuestKind, number>>,
+  now: number,
+): DailyQuestsState {
+  const current = getActiveDailyQuests(state, now);
+  const nextQuests = current.quests.map((q) => {
+    const delta = increments[q.kind] ?? 0;
+    if (delta <= 0) return q;
+    return {
+      ...q,
+      progress: Math.min(q.target, q.progress + Math.floor(delta)),
+    };
+  });
+  return {
+    dateKey: current.dateKey,
+    quests: nextQuests,
+  };
+}
+
 export function createDefaultPetState(now = Date.now()): PetState {
   return {
     name: 'Tabby',
@@ -702,6 +832,7 @@ export function createDefaultPetState(now = Date.now()): PetState {
     autoSnooze72h: false,
     healthyTabLimit: DEFAULT_HEALTHY_TAB_LIMIT,
     stats: createDefaultPetStats(),
+    dailyQuests: createDailyQuestsForDate(formatLocalDateKey(now)),
   };
 }
 
@@ -1284,6 +1415,62 @@ function maybeSpawnBoss(state: PetState, openTabCount: number, now: number): Pet
   return state;
 }
 
+const VALID_QUEST_KINDS = new Set<string>([
+  'close_tabs',
+  'zap_dupes',
+  'tidy_domain',
+  'focus_sprint',
+  'purge_or_freeze',
+]);
+
+function sanitizeDailyQuests(raw: unknown, now = Date.now()): DailyQuestsState {
+  const today = formatLocalDateKey(now);
+  if (!raw || typeof raw !== 'object') {
+    return createDailyQuestsForDate(today);
+  }
+  const obj = raw as Partial<DailyQuestsState>;
+  if (obj.dateKey !== today || !Array.isArray(obj.quests) || obj.quests.length === 0) {
+    return createDailyQuestsForDate(today);
+  }
+  const clean: DailyQuest[] = [];
+  for (const item of obj.quests) {
+    if (!item || typeof item !== 'object') continue;
+    const q = item as Partial<DailyQuest>;
+    if (
+      typeof q.id !== 'string' ||
+      typeof q.kind !== 'string' ||
+      !VALID_QUEST_KINDS.has(q.kind) ||
+      typeof q.title !== 'string' ||
+      typeof q.target !== 'number' ||
+      !Number.isFinite(q.target) ||
+      q.target <= 0
+    ) {
+      continue;
+    }
+    const target = Math.max(1, Math.floor(q.target));
+    clean.push({
+      id: q.id,
+      kind: q.kind as DailyQuestKind,
+      title: q.title,
+      target,
+      progress:
+        typeof q.progress === 'number' && Number.isFinite(q.progress)
+          ? Math.max(0, Math.min(target, Math.floor(q.progress)))
+          : 0,
+      rewardCoins:
+        typeof q.rewardCoins === 'number' && Number.isFinite(q.rewardCoins)
+          ? Math.max(0, Math.floor(q.rewardCoins))
+          : 30,
+      rewardXp:
+        typeof q.rewardXp === 'number' && Number.isFinite(q.rewardXp)
+          ? Math.max(0, Math.floor(q.rewardXp))
+          : 40,
+      claimed: Boolean(q.claimed),
+    });
+  }
+  return clean.length > 0 ? { dateKey: today, quests: clean } : createDailyQuestsForDate(today);
+}
+
 function sanitizePetStats(raw: unknown): PetStats {
   const defaults = createDefaultPetStats();
   if (!raw || typeof raw !== 'object') return defaults;
@@ -1517,6 +1704,7 @@ export async function loadPetState(): Promise<PetState> {
           )
         : DEFAULT_HEALTHY_TAB_LIMIT,
     stats: sanitizePetStats(raw.stats),
+    dailyQuests: sanitizeDailyQuests(raw.dailyQuests),
   };
 }
 
@@ -1617,8 +1805,14 @@ export async function syncTabsAndBadge(
       },
     };
 
-    if (options.removedTabId !== undefined && nextState.activeBoss) {
-      nextState = applyBossDamageToState(nextState, BOSS_DMG_CLOSE_TAB, now);
+    if (options.removedTabId !== undefined) {
+      nextState = {
+        ...nextState,
+        dailyQuests: advanceDailyQuests(nextState, { close_tabs: 1 }, now),
+      };
+      if (nextState.activeBoss) {
+        nextState = applyBossDamageToState(nextState, BOSS_DMG_CLOSE_TAB, now);
+      }
     } else {
       nextState = maybeSpawnBoss(nextState, openTabCount, now);
     }
@@ -1767,6 +1961,14 @@ export async function purgeStaleTabs(): Promise<PurgeResult> {
         totalTabsPurged: state.stats.totalTabsPurged + closedCount,
         longestStreakDays: Math.max(state.stats.longestStreakDays, streak.streakDays),
       },
+      dailyQuests:
+        closedCount > 0
+          ? advanceDailyQuests(
+              state,
+              { close_tabs: closedCount, purge_or_freeze: closedCount },
+              now,
+            )
+          : getActiveDailyQuests(state, now),
     };
 
     if (closedCount > 0 && nextState.activeBoss) {
@@ -1854,6 +2056,13 @@ export async function closeSingleStaleTab(tabId: number): Promise<PurgeResult> {
         totalTabsPurged: state.stats.totalTabsPurged + (removed ? 1 : 0),
         longestStreakDays: Math.max(state.stats.longestStreakDays, streak.streakDays),
       },
+      dailyQuests: removed
+        ? advanceDailyQuests(
+            state,
+            { close_tabs: 1, ...(wasStale ? { purge_or_freeze: 1 } : {}) },
+            now,
+          )
+        : getActiveDailyQuests(state, now),
     };
 
     if (removed && nextState.activeBoss) {
@@ -2000,6 +2209,10 @@ export async function zapDuplicateTabs(): Promise<ZapResult> {
         totalDuplicatesZapped: state.stats.totalDuplicatesZapped + zappedCount,
         longestStreakDays: Math.max(state.stats.longestStreakDays, streak.streakDays),
       },
+      dailyQuests:
+        zappedCount > 0
+          ? advanceDailyQuests(state, { zap_dupes: zappedCount, close_tabs: zappedCount }, now)
+          : getActiveDailyQuests(state, now),
     };
 
     if (zappedCount > 0 && nextState.activeBoss) {
@@ -2177,6 +2390,10 @@ export async function groupTabsByDomain(): Promise<GroupByDomainResult> {
         totalDomainsTidied: state.stats.totalDomainsTidied + groupsCreated,
         longestStreakDays: Math.max(state.stats.longestStreakDays, streak.streakDays),
       },
+      dailyQuests:
+        groupsCreated > 0
+          ? advanceDailyQuests(state, { tidy_domain: groupsCreated }, now)
+          : getActiveDailyQuests(state, now),
     };
 
     if (groupsCreated > 0 && nextState.activeBoss) {
@@ -2638,6 +2855,7 @@ export async function completeFocusSession(now = Date.now()): Promise<FocusCompl
       coins: state.coins + coinsGained,
       focusSession: null,
       focusCompletedCount: state.focusCompletedCount + 1,
+      dailyQuests: advanceDailyQuests(state, { focus_sprint: 1 }, now),
     };
 
     await savePetState(nextState);
@@ -2806,6 +3024,11 @@ export async function freezeCurrentWorkspace(
         totalTabsFrozen: state.stats.totalTabsFrozen + closedCount,
         longestStreakDays: Math.max(state.stats.longestStreakDays, streak.streakDays),
       },
+      dailyQuests: advanceDailyQuests(
+        state,
+        { purge_or_freeze: Math.max(2, closedCount), close_tabs: closedCount },
+        now,
+      ),
     };
 
     if (closedCount > 0 && nextState.activeBoss) {
@@ -2914,6 +3137,40 @@ export async function setHealthyTabLimit(limit: number): Promise<PetState> {
     await savePetState(nextState);
     await updateActionBadge(nextState.lastKnownTabCount, nextState.hp, nextState.healthyTabLimit);
     return nextState;
+  });
+}
+
+/**
+ * Claims a completed Daily Quest bounty, awarding Coins and XP.
+ */
+export async function claimDailyQuest(
+  questId: string,
+  now = Date.now(),
+): Promise<DailyQuestClaimResult> {
+  return enqueueMutation(async () => {
+    const state = await loadPetState();
+    const activeQuests = getActiveDailyQuests(state, now);
+    const targetQuest = activeQuests.quests.find((q) => q.id === questId);
+    if (!targetQuest || targetQuest.claimed || targetQuest.progress < targetQuest.target) {
+      return { claimed: false, state };
+    }
+
+    const updatedQuests: DailyQuestsState = {
+      dateKey: activeQuests.dateKey,
+      quests: activeQuests.quests.map((q) =>
+        q.id === questId ? { ...q, claimed: true } : q,
+      ),
+    };
+
+    const nextState: PetState = {
+      ...state,
+      coins: state.coins + targetQuest.rewardCoins,
+      xp: state.xp + targetQuest.rewardXp,
+      dailyQuests: updatedQuests,
+    };
+
+    await savePetState(nextState);
+    return { claimed: true, quest: { ...targetQuest, claimed: true }, state: nextState };
   });
 }
 

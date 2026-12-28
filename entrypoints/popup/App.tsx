@@ -23,6 +23,7 @@ import {
   STORAGE_KEY,
   buyShopItem,
   cancelFocusSession,
+  claimDailyQuest,
   claimDailyReward,
   closeSingleStaleTab,
   completeFocusSession,
@@ -35,6 +36,7 @@ import {
   formatLocalDateKey,
   formatRamSaved,
   formatTabAge,
+  getActiveDailyQuests,
   getDailyRewardStatus,
   getOldestUntouchedTab,
   getStaleTabs,
@@ -639,6 +641,31 @@ export default function App() {
     }
   };
 
+  const handleClaimQuest = async (questId: string) => {
+    try {
+      const prevLevel = computeLevelInfo(petState.xp).level;
+      const result = await claimDailyQuest(questId);
+      setPetState(result.state);
+      if (result.claimed && result.quest) {
+        const nextLevel = computeLevelInfo(result.state.xp).level;
+        triggerFeedBurst(0, result.quest.rewardXp);
+        if (nextLevel > prevLevel) {
+          playEvolutionFanfare(result.state.soundEnabled);
+          showToast(
+            `📜 Quest Complete & Lv.${nextLevel}! +${result.quest.rewardCoins} 🪙, +${result.quest.rewardXp} XP!`,
+          );
+        } else {
+          playFeedChime(result.state.soundEnabled);
+          showToast(
+            `📜 Claimed "${result.quest.title}": +${result.quest.rewardCoins} 🪙, +${result.quest.rewardXp} XP!`,
+          );
+        }
+      }
+    } catch {
+      showToast('Could not claim quest right now.');
+    }
+  };
+
   const handleBuyItem = async (itemId: ShopItemId) => {
     try {
       const prevLevel = computeLevelInfo(petState.xp).level;
@@ -783,6 +810,11 @@ export default function App() {
   const evolution = computeEvolutionProgress(petState.xp);
   const levelInfo = computeLevelInfo(petState.xp);
   const dailyStatus = getDailyRewardStatus(petState);
+  const activeQuests = getActiveDailyQuests(petState);
+  const claimableQuests = activeQuests.quests.filter(
+    (q) => !q.claimed && q.progress >= q.target,
+  );
+  const hasShopAlert = dailyStatus.canClaim || claimableQuests.length > 0;
   const ramSavedMb = estimateRamSavedMb(petState.stats);
   const totalClearedTabs =
     petState.stats.totalTabsPurged +
@@ -848,17 +880,17 @@ export default function App() {
             </button>
             <button
               type="button"
-              className={`guide-toggle-btn ${activePanel === 'shop' ? 'guide-active' : ''} ${dailyStatus.canClaim ? 'shop-notify-btn' : ''}`}
+              className={`guide-toggle-btn ${activePanel === 'shop' ? 'guide-active' : ''} ${hasShopAlert ? 'shop-notify-btn' : ''}`}
               onClick={() => setActivePanel((prev) => (prev === 'shop' ? 'hud' : 'shop'))}
-              aria-label={activePanel === 'shop' ? 'Close Shop & Daily Prizes' : 'Open Shop & Daily Prizes'}
+              aria-label={activePanel === 'shop' ? 'Close Shop, Quests & Daily Prizes' : 'Open Shop, Quests & Daily Prizes'}
               aria-pressed={activePanel === 'shop'}
               title={
-                dailyStatus.canClaim
-                  ? 'Daily Prize Ready! + Shop & Power-Ups'
-                  : 'Shop, Daily Prizes & Power-Ups'
+                hasShopAlert
+                  ? 'Daily Prize / Quest Ready! + Shop & Power-Ups'
+                  : 'Shop, Daily Quests & Power-Ups'
               }
             >
-              {dailyStatus.canClaim ? '🎁' : '🛒'}
+              {hasShopAlert ? '🎁' : '🛒'}
             </button>
             <button
               type="button"
@@ -1025,6 +1057,54 @@ export default function App() {
                 ? `🎁 Claim Day ${dailyStatus.nextDay} Prize (${dailyStatus.nextTier.label})`
                 : '✓ Today’s Prize Claimed — Return Tomorrow!'}
             </button>
+          </div>
+
+          {/* Daily Quests / Bounties */}
+          <div className="shop-block">
+            <div className="shop-block-header">
+              <span className="custom-label">📜 Daily Quests (Resets Daily)</span>
+              <span className="daily-day-tag">
+                {activeQuests.quests.filter((q) => q.claimed).length}/
+                {activeQuests.quests.length}
+              </span>
+            </div>
+            <div className="quest-list">
+              {activeQuests.quests.map((q) => {
+                const pct = Math.min(100, Math.round((q.progress / q.target) * 100));
+                const ready = !q.claimed && q.progress >= q.target;
+                return (
+                  <div key={q.id} className={`quest-item ${ready ? 'quest-item-ready' : ''}`}>
+                    <div className="quest-top">
+                      <span className="quest-title">{q.title}</span>
+                      <span className="quest-progress-text">
+                        {q.progress}/{q.target}
+                      </span>
+                    </div>
+                    <div className="quest-bar-track">
+                      <div className="quest-bar-fill" style={{ width: `${pct}%` }} />
+                    </div>
+                    <div className="quest-bottom">
+                      <span className="quest-reward">
+                        +{q.rewardCoins}🪙 · +{q.rewardXp}XP
+                      </span>
+                      {q.claimed ? (
+                        <span className="quest-done-tag">✓ Claimed</span>
+                      ) : ready ? (
+                        <button
+                          type="button"
+                          className="quest-claim-btn"
+                          onClick={() => void handleClaimQuest(q.id)}
+                        >
+                          Claim!
+                        </button>
+                      ) : (
+                        <span className="quest-pending-tag">In Progress</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           {/* Reserve Power-Up Inventory */}
@@ -1366,6 +1446,17 @@ export default function App() {
               onClick={() => void handleClaimDaily()}
             >
               🎁 Claim Day {dailyStatus.nextDay} Daily Prize: {dailyStatus.nextTier.label} →
+            </button>
+          )}
+
+          {claimableQuests.length > 0 && (
+            <button
+              type="button"
+              className="daily-banner-btn"
+              onClick={() => setActivePanel('shop')}
+            >
+              📜 {claimableQuests.length} Daily{' '}
+              {claimableQuests.length === 1 ? 'Quest' : 'Quests'} Ready to Claim! →
             </button>
           )}
 

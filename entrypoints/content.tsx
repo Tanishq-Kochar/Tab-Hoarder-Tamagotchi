@@ -25,6 +25,7 @@ import {
   STORAGE_KEY,
   buyShopItem,
   cancelFocusSession,
+  claimDailyQuest,
   claimDailyReward,
   completeFocusSession,
   computeEvolutionProgress,
@@ -33,6 +34,7 @@ import {
   computeMood,
   estimateRamSavedMb,
   formatRamSaved,
+  getActiveDailyQuests,
   getDailyRewardStatus,
   isPetSleeping,
   loadPetState,
@@ -927,6 +929,23 @@ const CornerOverlay: React.FC = () => {
     }
   };
 
+  const handleWidgetClaimQuest = async (questId: string) => {
+    try {
+      const res = await claimDailyQuest(questId);
+      setPetState(res.state);
+      if (res.claimed && res.quest) {
+        triggerReaction();
+        triggerBurst(`+${res.quest.rewardCoins}🪙`);
+        showNotice(
+          `📜 Quest Claimed! +${res.quest.rewardCoins} 🪙, +${res.quest.rewardXp} XP!`,
+          'happy',
+        );
+      }
+    } catch {
+      showNotice('Could not claim quest.', 'warn');
+    }
+  };
+
   const handleWidgetBuy = async (itemId: ShopItemId) => {
     try {
       const res = await buyShopItem(itemId);
@@ -1082,6 +1101,11 @@ const CornerOverlay: React.FC = () => {
   const evolution = computeEvolutionProgress(petState.xp);
   const levelInfo = computeLevelInfo(petState.xp);
   const dailyStatus = getDailyRewardStatus(petState);
+  const activeQuests = getActiveDailyQuests(petState);
+  const claimableQuests = activeQuests.quests.filter(
+    (q) => !q.claimed && q.progress >= q.target,
+  );
+  const hasShopAlert = dailyStatus.canClaim || claimableQuests.length > 0;
   const ramSavedMb = estimateRamSavedMb(petState.stats);
   const totalClearedTabs =
     petState.stats.totalTabsPurged +
@@ -1399,21 +1423,20 @@ const CornerOverlay: React.FC = () => {
                 className="tht-icon-btn"
                 onClick={() => setSubView((prev) => (prev === 'shop' ? 'main' : 'shop'))}
                 title={
-                  dailyStatus.canClaim
-                    ? 'Daily Prize Ready! + Shop & HP Potions'
-                    : 'Shop, Daily Prizes & HP Potions'
+                  hasShopAlert
+                    ? 'Daily Prize / Quest Ready! + Shop & HP Potions'
+                    : 'Shop, Daily Quests & HP Potions'
                 }
-                aria-label="Open Shop and Daily Prizes"
+                aria-label="Open Shop, Quests and Daily Prizes"
                 style={{
-                  borderColor:
-                    subView === 'shop' || dailyStatus.canClaim ? '#facc15' : '#334155',
+                  borderColor: subView === 'shop' || hasShopAlert ? '#facc15' : '#334155',
                   background:
-                    subView === 'shop' || dailyStatus.canClaim
+                    subView === 'shop' || hasShopAlert
                       ? 'rgba(250, 204, 21, 0.2)'
                       : '#131c2e',
                 }}
               >
-                {dailyStatus.canClaim ? '🎁' : '🛒'}
+                {hasShopAlert ? '🎁' : '🛒'}
               </button>
               <button
                 type="button"
@@ -1746,6 +1769,98 @@ const CornerOverlay: React.FC = () => {
                 >
                   💖 Elixir ({petState.fullElixirs})
                 </button>
+              </div>
+
+              {/* Daily Quests inside PiP Shop View */}
+              <div style={{ fontSize: '12px', fontWeight: 800, color: '#38bdf8' }}>
+                📜 DAILY QUESTS
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {activeQuests.quests.map((q) => {
+                  const pct = Math.min(100, Math.round((q.progress / q.target) * 100));
+                  const ready = !q.claimed && q.progress >= q.target;
+                  return (
+                    <div
+                      key={q.id}
+                      style={{
+                        padding: '7px 9px',
+                        borderRadius: '6px',
+                        background: ready ? 'rgba(250, 204, 21, 0.1)' : '#0f172a',
+                        border: `1px solid ${ready ? '#facc15' : '#1e293b'}`,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '4px',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          color: '#f1f5f9',
+                        }}
+                      >
+                        <span>{q.title}</span>
+                        <span style={{ color: '#38bdf8' }}>
+                          {q.progress}/{q.target}
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          height: '5px',
+                          background: '#1e293b',
+                          borderRadius: '999px',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: `${pct}%`,
+                            height: '100%',
+                            background: 'linear-gradient(90deg, #38bdf8, #22c55e)',
+                          }}
+                        />
+                      </div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          fontSize: '11px',
+                        }}
+                      >
+                        <span style={{ color: '#facc15', fontWeight: 700 }}>
+                          +{q.rewardCoins}🪙 · +{q.rewardXp}XP
+                        </span>
+                        {q.claimed ? (
+                          <span style={{ color: '#4ade80', fontWeight: 800 }}>✓ Claimed</span>
+                        ) : ready ? (
+                          <button
+                            type="button"
+                            className="tht-mini-btn"
+                            onClick={() => void handleWidgetClaimQuest(q.id)}
+                            style={{
+                              padding: '3px 9px',
+                              borderRadius: '4px',
+                              border: '1px solid #fde047',
+                              background: '#eab308',
+                              color: '#422006',
+                              fontFamily: 'inherit',
+                              fontSize: '11px',
+                              fontWeight: 900,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Claim!
+                          </button>
+                        ) : (
+                          <span style={{ color: '#64748b' }}>In Progress</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
               <div style={{ fontSize: '12px', fontWeight: 800, color: '#38bdf8' }}>
@@ -2263,6 +2378,30 @@ const CornerOverlay: React.FC = () => {
                   }}
                 >
                   🎁 Claim Day {dailyStatus.nextDay} Prize: {dailyStatus.nextTier.label}
+                </button>
+              )}
+
+              {/* Claimable Quest Banner inside PiP panel */}
+              {claimableQuests.length > 0 && (
+                <button
+                  type="button"
+                  className="tht-mini-btn"
+                  onClick={() => setSubView('shop')}
+                  style={{
+                    width: '100%',
+                    padding: '6px 8px',
+                    borderRadius: '6px',
+                    border: '1.5px solid #38bdf8',
+                    background: 'rgba(56, 189, 248, 0.18)',
+                    color: '#e0f2fe',
+                    fontFamily: 'inherit',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  📜 {claimableQuests.length} Daily{' '}
+                  {claimableQuests.length === 1 ? 'Quest' : 'Quests'} Ready to Claim! →
                 </button>
               )}
 

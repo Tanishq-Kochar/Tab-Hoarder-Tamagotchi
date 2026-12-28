@@ -82,6 +82,13 @@ export const SITUATION_PLAYBOOK: GuideItem[] = [
     detail: `Tabby never dies permanently! Use a reserved 🧪 HP Potion (+35 HP) or 💖 Full Elixir for instant heal, or Zap/Purge/Tidy and keep ≤10 tabs (+4 HP & +5 🪙 / ${TICK_PERIOD_MINUTES}m).`,
   },
   {
+    badge: '📜 QUESTS',
+    tone: 'amber',
+    title: '3 Rotating Daily Quests / Bounties',
+    detail:
+      'Open 🎁/🛒 to track 3 fresh daily missions (closing tabs, zapping dupes, tidying domains, Focus Sprints, or freezing sessions) for bonus Coins & XP!',
+  },
+  {
     badge: '🎯 TAB GOAL',
     tone: 'cyan',
     title: 'Customize Your Healthy Tab Limit (5–25)',
