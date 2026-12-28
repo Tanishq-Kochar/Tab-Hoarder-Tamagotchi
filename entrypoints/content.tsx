@@ -18,11 +18,13 @@ import {
   MOOD_LABELS,
   OVERLAY_HP_THRESHOLD,
   PET_ACCESSORIES,
+  PET_AURAS,
   PET_AVATARS,
   PET_PALETTES,
   PET_THEMES,
   SHOP_ITEMS,
   STORAGE_KEY,
+  buyOrEquipAura,
   buyShopItem,
   cancelFocusSession,
   claimAchievementReward,
@@ -51,6 +53,7 @@ import {
   type FreezeWorkspaceResult,
   type GroupByDomainResult,
   type PetAccessoryId,
+  type PetAuraId,
   type PetAvatarId,
   type PetPaletteId,
   type PetState,
@@ -974,6 +977,26 @@ const CornerOverlay: React.FC = () => {
       showNotice(`Bought ${res.item?.emoji} ${res.item?.name}!`, 'happy');
     } catch {
       showNotice('Purchase failed.', 'warn');
+    }
+  };
+
+  const handleWidgetAura = async (auraId: PetAuraId) => {
+    try {
+      const res = await buyOrEquipAura(auraId);
+      setPetState(res.state);
+      if (!res.ok) {
+        showNotice('Not enough coins for that aura!', 'warn');
+        return;
+      }
+      triggerReaction();
+      showNotice(
+        res.action === 'bought'
+          ? `✨ Unlocked & equipped ${res.aura?.emoji} ${res.aura?.label}!`
+          : `Equipped ${res.aura?.emoji} ${res.aura?.label}!`,
+        'happy',
+      );
+    } catch {
+      showNotice('Could not update aura.', 'warn');
     }
   };
 
@@ -2023,6 +2046,69 @@ const CornerOverlay: React.FC = () => {
               })}
               </div>
 
+              <div style={{ fontSize: '12px', fontWeight: 800, color: '#c084fc' }}>
+                ✨ PARTICLE AURAS
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+                  gap: '7px',
+                }}
+              >
+                {PET_AURAS.map((aura) => {
+                  const owned = petState.ownedAuras.includes(aura.id) || aura.cost === 0;
+                  const equipped = petState.activeAura === aura.id;
+                  const canAfford = petState.coins >= aura.cost;
+                  return (
+                    <div
+                      key={aura.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '8px 10px',
+                        borderRadius: '7px',
+                        background: equipped ? 'rgba(168, 85, 247, 0.16)' : '#0f172a',
+                        border: `1px solid ${equipped ? '#c084fc' : '#1e293b'}`,
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: '13px', fontWeight: 700, color: '#f8fafc' }}>
+                          {aura.emoji} {aura.label}
+                        </div>
+                        <div style={{ fontSize: '11.5px', color: '#cbd5e1' }}>
+                          {aura.description}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!owned && !canAfford}
+                        className="tht-mini-btn"
+                        onClick={() => void handleWidgetAura(aura.id)}
+                        style={{
+                          flexShrink: 0,
+                          padding: '6px 10px',
+                          borderRadius: '5px',
+                          border: `1px solid ${equipped ? '#4ade80' : '#facc15'}`,
+                          background: equipped
+                            ? 'rgba(34, 197, 94, 0.2)'
+                            : 'rgba(250, 204, 21, 0.16)',
+                          color: equipped ? '#bbf7d0' : '#fef08a',
+                          fontFamily: 'inherit',
+                          fontSize: '12px',
+                          fontWeight: 800,
+                          cursor: owned || canAfford ? 'pointer' : 'not-allowed',
+                        }}
+                      >
+                        {equipped ? '✓ Active' : owned ? 'Equip' : `${aura.cost}🪙`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
               <button
                 type="button"
                 className="tht-mini-btn"
@@ -2597,6 +2683,7 @@ const CornerOverlay: React.FC = () => {
                 isFocusing={isFocusing}
                 isSleeping={sleeping}
                 siteReactionLine={siteReaction?.line ?? null}
+                aura={petState.activeAura}
               />
             </div>
           )}
@@ -3386,6 +3473,7 @@ const CornerOverlay: React.FC = () => {
             customSprite={petState.customSprite}
             isFocusing={isFocusing}
             isSleeping={sleeping}
+            aura={petState.activeAura}
           />
 
           {/* Live Pomodoro countdown chip on the floating bubble */}

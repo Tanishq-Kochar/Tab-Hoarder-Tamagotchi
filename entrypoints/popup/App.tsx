@@ -16,11 +16,13 @@ import {
   MOOD_COLORS,
   MOOD_LABELS,
   PET_ACCESSORIES,
+  PET_AURAS,
   PET_AVATARS,
   PET_PALETTES,
   PET_THEMES,
   SHOP_ITEMS,
   STORAGE_KEY,
+  buyOrEquipAura,
   buyShopItem,
   cancelFocusSession,
   claimAchievementReward,
@@ -59,6 +61,7 @@ import {
   type FreezeWorkspaceResult,
   type GroupByDomainResult,
   type PetAccessoryId,
+  type PetAuraId,
   type PetAvatarId,
   type PetPaletteId,
   type PetState,
@@ -713,6 +716,30 @@ export default function App() {
     }
   };
 
+  const handleBuyOrEquipAura = async (auraId: PetAuraId) => {
+    try {
+      const result = await buyOrEquipAura(auraId);
+      setPetState(result.state);
+      if (!result.ok) {
+        showToast(
+          result.aura
+            ? `Need ${result.aura.cost - result.state.coins} more 🪙 for ${result.aura.label}!`
+            : 'Not enough coins!',
+        );
+        return;
+      }
+      if (result.action === 'bought') {
+        playEvolutionFanfare(result.state.soundEnabled);
+        showToast(`✨ Unlocked & equipped ${result.aura?.emoji} ${result.aura?.label}!`);
+      } else {
+        playFeedChime(result.state.soundEnabled);
+        showToast(`Equipped ${result.aura?.emoji} ${result.aura?.label}!`);
+      }
+    } catch {
+      showToast('Could not update aura.');
+    }
+  };
+
   useEffect(() => {
     if (!petState.focusSession) return;
     const tick = () => {
@@ -1232,6 +1259,36 @@ export default function App() {
             </div>
           </div>
 
+          {/* Animated Particle Auras Shop */}
+          <div className="shop-block">
+            <div className="custom-label">✨ Animated Particle Auras</div>
+            <div className="shop-list">
+              {PET_AURAS.map((aura) => {
+                const owned = petState.ownedAuras.includes(aura.id) || aura.cost === 0;
+                const equipped = petState.activeAura === aura.id;
+                const canAfford = petState.coins >= aura.cost;
+                return (
+                  <div key={aura.id} className="shop-item">
+                    <div className="shop-item-info">
+                      <div className="shop-item-title">
+                        {aura.emoji} {aura.label}
+                      </div>
+                      <div className="shop-item-desc">{aura.description}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className={`shop-buy-btn ${equipped ? 'custom-chip-active' : ''}`}
+                      disabled={!owned && !canAfford}
+                      onClick={() => void handleBuyOrEquipAura(aura.id)}
+                    >
+                      {equipped ? '✓ Active' : owned ? 'Equip' : `${aura.cost} 🪙`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <button
             type="button"
             className="guide-back-btn"
@@ -1270,6 +1327,7 @@ export default function App() {
               feedBurst={feedBurst}
               customization={petState.customization}
               customSprite={petState.customSprite}
+              aura={petState.activeAura}
             />
           </div>
 
@@ -1585,6 +1643,7 @@ export default function App() {
                 isFocusing={Boolean(petState.focusSession)}
                 isSleeping={sleeping}
                 siteReactionLine={siteReaction?.line ?? null}
+                aura={petState.activeAura}
               />
             </div>
           </section>

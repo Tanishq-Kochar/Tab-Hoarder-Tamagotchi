@@ -147,9 +147,9 @@ export const SITUATION_PLAYBOOK: GuideItem[] = [
   {
     badge: '🪙 SHOP & 🎁',
     tone: 'amber',
-    title: 'Earn Coins, Claim Daily Prizes & Buy Power-Ups',
+    title: 'Earn Coins, Claim Daily Prizes & Buy Auras/Potions',
     detail:
-      'Claim escalating 7-day Daily Login Prizes (Day 7 jackpot!) and earn 🪙 from tab hygiene. Spend 🪙 in 🛒 Shop on reserve HP Potions (3 free to start!), Full Elixirs & XP Treats.',
+      'Claim escalating 7-day Daily Prizes and spend 🪙 in 🛒 Shop on reserve HP Potions (3 free!), Full Elixirs, XP Treats & ✨ Animated Particle Auras (Sakura, Fireflies, Matrix, Rainbow)!',
   },
   {
     badge: 'AFRAID TO CLOSE?',

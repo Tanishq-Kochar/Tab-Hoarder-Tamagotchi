@@ -58,6 +58,48 @@ export type PetThemeId =
   | 'volcano'
   | 'nebula';
 
+export type PetAuraId = 'none' | 'sakura' | 'fireflies' | 'matrix' | 'rainbow';
+
+export interface PetAuraDef {
+  id: PetAuraId;
+  emoji: string;
+  label: string;
+  cost: number;
+  description: string;
+}
+
+export const PET_AURAS: PetAuraDef[] = [
+  { id: 'none', emoji: '∅', label: 'No Aura', cost: 0, description: 'Clean classic look.' },
+  {
+    id: 'sakura',
+    emoji: '🌸',
+    label: 'Sakura Petals',
+    cost: 120,
+    description: 'Drifting pink pixel blossoms.',
+  },
+  {
+    id: 'fireflies',
+    emoji: '✨',
+    label: 'Fireflies',
+    cost: 150,
+    description: 'Warm glowing golden fireflies.',
+  },
+  {
+    id: 'matrix',
+    emoji: '💚',
+    label: 'Matrix Rain',
+    cost: 180,
+    description: 'Falling neon cyber droplets.',
+  },
+  {
+    id: 'rainbow',
+    emoji: '🌈',
+    label: 'Rainbow Aura',
+    cost: 250,
+    description: 'Prismatic orbiting pixel stars.',
+  },
+];
+
 export interface PetCustomization {
   avatar: PetAvatarId;
   accessory: PetAccessoryId;
@@ -305,6 +347,8 @@ export interface PetState {
   stats: PetStats;
   dailyQuests: DailyQuestsState;
   claimedAchievements: string[];
+  ownedAuras: PetAuraId[];
+  activeAura: PetAuraId;
 }
 
 export interface StaleTabInfo {
@@ -835,6 +879,8 @@ export function createDefaultPetState(now = Date.now()): PetState {
     stats: createDefaultPetStats(),
     dailyQuests: createDailyQuestsForDate(formatLocalDateKey(now)),
     claimedAchievements: [],
+    ownedAuras: ['none'],
+    activeAura: 'none',
   };
 }
 
@@ -1265,6 +1311,20 @@ function sanitizeCustomization(raw: unknown): PetCustomization {
         ? (obj.theme as PetThemeId)
         : DEFAULT_CUSTOMIZATION.theme,
   };
+}
+
+const VALID_AURAS = new Set<string>(PET_AURAS.map((a) => a.id));
+
+function sanitizeOwnedAuras(raw: unknown): PetAuraId[] {
+  const owned = new Set<PetAuraId>(['none']);
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (typeof item === 'string' && VALID_AURAS.has(item)) {
+        owned.add(item as PetAuraId);
+      }
+    }
+  }
+  return Array.from(owned);
 }
 
 function sanitizeSpeciesLoadouts(
@@ -1714,6 +1774,11 @@ export async function loadPetState(): Promise<PetState> {
           ),
         )
       : [],
+    ownedAuras: sanitizeOwnedAuras(raw.ownedAuras),
+    activeAura:
+      typeof raw.activeAura === 'string' && VALID_AURAS.has(raw.activeAura)
+        ? (raw.activeAura as PetAuraId)
+        : 'none',
   };
 }
 
@@ -3206,6 +3271,48 @@ export async function claimAchievementReward(
     };
     await savePetState(nextState);
     return { claimed: true, state: nextState };
+  });
+}
+
+/**
+ * Buys an animated particle aura with Tab Coins (if not yet owned) and equips it.
+ */
+export async function buyOrEquipAura(
+  auraId: PetAuraId,
+): Promise<{
+  ok: boolean;
+  action: 'bought' | 'equipped' | 'insufficient';
+  aura?: PetAuraDef;
+  state: PetState;
+}> {
+  return enqueueMutation(async () => {
+    const state = await loadPetState();
+    const aura = PET_AURAS.find((a) => a.id === auraId);
+    if (!aura) {
+      return { ok: false, action: 'insufficient', state };
+    }
+
+    if (state.ownedAuras.includes(auraId) || aura.cost === 0) {
+      const nextState: PetState = {
+        ...state,
+        activeAura: auraId,
+      };
+      await savePetState(nextState);
+      return { ok: true, action: 'equipped', aura, state: nextState };
+    }
+
+    if (state.coins < aura.cost) {
+      return { ok: false, action: 'insufficient', aura, state };
+    }
+
+    const nextState: PetState = {
+      ...state,
+      coins: state.coins - aura.cost,
+      ownedAuras: Array.from(new Set([...state.ownedAuras, auraId])),
+      activeAura: auraId,
+    };
+    await savePetState(nextState);
+    return { ok: true, action: 'bought', aura, state: nextState };
   });
 }
 

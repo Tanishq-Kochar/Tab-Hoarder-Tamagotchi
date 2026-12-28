@@ -2,6 +2,7 @@ import React from 'react';
 import type {
   EvolutionStage,
   PetAccessoryId,
+  PetAuraId,
   PetAvatarId,
   PetCustomization,
   PetMood,
@@ -28,6 +29,7 @@ export interface PetSpriteProps {
   isFocusing?: boolean;
   isSleeping?: boolean;
   siteReactionLine?: string | null;
+  aura?: PetAuraId;
 }
 
 interface PaletteColors {
@@ -235,6 +237,31 @@ const SPRITE_KEYFRAMES = `
     50% { transform: translate(1px, -2px); opacity: 1; }
     100% { transform: translate(2px, -4px); opacity: 0.2; }
   }
+  @keyframes tht-aura-fall {
+    0% { transform: translate(0, -10px) rotate(0deg); opacity: 0; }
+    20% { opacity: 0.95; }
+    80% { opacity: 0.85; }
+    100% { transform: translate(8px, 18px) rotate(45deg); opacity: 0; }
+  }
+  @keyframes tht-aura-rise {
+    0% { transform: translate(0, 12px) scale(0.7); opacity: 0; }
+    35% { opacity: 1; }
+    100% { transform: translate(-4px, -16px) scale(1.1); opacity: 0; }
+  }
+  @keyframes tht-aura-rain {
+    0% { transform: translateY(-12px); opacity: 0; }
+    25% { opacity: 1; }
+    100% { transform: translateY(18px); opacity: 0; }
+  }
+  @keyframes tht-aura-orbit {
+    0%, 100% { transform: translate(0, 0) scale(1); opacity: 0.95; }
+    50% { transform: translate(3px, -5px) scale(1.25); opacity: 0.45; }
+  }
+  .tht-aura-p { position: absolute; pointer-events: none; border-radius: 1px; }
+  .tht-aura-sakura { animation: tht-aura-fall 2.6s linear infinite; }
+  .tht-aura-firefly { animation: tht-aura-rise 2.4s ease-in-out infinite; border-radius: 999px; }
+  .tht-aura-matrix { animation: tht-aura-rain 1.5s linear infinite; }
+  .tht-aura-rainbow { animation: tht-aura-orbit 1.8s ease-in-out infinite; }
   .tht-anim-sleeping { animation: tht-sleep-breathe 2.6s ease-in-out infinite; transform-origin: center bottom; }
   .tht-zzz { animation: tht-zzz-float 2s steps(4, end) infinite; }
   .tht-anim-happy { animation: tht-bounce 1.2s steps(4, end) infinite; }
@@ -1063,6 +1090,124 @@ function renderAvatarSprite(
   return { node: <PixelEggSprite mood={mood} palette={palette} />, eyeY: 10 };
 }
 
+function AuraParticleLayer({ aura }: { aura: PetAuraId }) {
+  if (aura === 'none') return null;
+
+  if (aura === 'sakura') {
+    const petals = [
+      { left: '10%', top: '14%', delay: '0s', color: '#f9a8d4' },
+      { left: '34%', top: '8%', delay: '0.7s', color: '#fbcfe8' },
+      { left: '66%', top: '10%', delay: '1.3s', color: '#f472b6' },
+      { left: '84%', top: '20%', delay: '0.4s', color: '#f9a8d4' },
+      { left: '22%', top: '34%', delay: '1.8s', color: '#fbcfe8' },
+    ];
+    return (
+      <div aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 }}>
+        {petals.map((p, idx) => (
+          <span
+            key={idx}
+            className="tht-aura-p tht-aura-sakura"
+            style={{
+              left: p.left,
+              top: p.top,
+              width: '5px',
+              height: '4px',
+              background: p.color,
+              animationDelay: p.delay,
+            }}
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (aura === 'fireflies') {
+    const flies = [
+      { left: '12%', top: '65%', delay: '0s' },
+      { left: '28%', top: '76%', delay: '0.8s' },
+      { left: '72%', top: '68%', delay: '0.3s' },
+      { left: '86%', top: '55%', delay: '1.4s' },
+      { left: '50%', top: '80%', delay: '1.9s' },
+    ];
+    return (
+      <div aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 }}>
+        {flies.map((f, idx) => (
+          <span
+            key={idx}
+            className="tht-aura-p tht-aura-firefly"
+            style={{
+              left: f.left,
+              top: f.top,
+              width: '4px',
+              height: '4px',
+              background: '#fef08a',
+              boxShadow: '0 0 6px #facc15',
+              animationDelay: f.delay,
+            }}
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (aura === 'matrix') {
+    const drops = [
+      { left: '12%', top: '10%', delay: '0s' },
+      { left: '28%', top: '4%', delay: '0.5s' },
+      { left: '68%', top: '8%', delay: '0.2s' },
+      { left: '84%', top: '12%', delay: '0.9s' },
+      { left: '50%', top: '2%', delay: '1.1s' },
+    ];
+    return (
+      <div aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 }}>
+        {drops.map((d, idx) => (
+          <span
+            key={idx}
+            className="tht-aura-p tht-aura-matrix"
+            style={{
+              left: d.left,
+              top: d.top,
+              width: '3px',
+              height: '8px',
+              background: 'linear-gradient(180deg, transparent, #4ade80)',
+              animationDelay: d.delay,
+            }}
+          />
+        ))}
+      </div>
+    );
+  }
+
+  // Rainbow sparkle aura
+  const stars = [
+    { left: '8%', top: '24%', delay: '0s', color: '#f43f5e' },
+    { left: '18%', top: '68%', delay: '0.3s', color: '#fb923c' },
+    { left: '48%', top: '8%', delay: '0.6s', color: '#facc15' },
+    { left: '82%', top: '22%', delay: '0.9s', color: '#4ade80' },
+    { left: '84%', top: '66%', delay: '1.2s', color: '#38bdf8' },
+    { left: '48%', top: '84%', delay: '1.5s', color: '#c084fc' },
+  ];
+  return (
+    <div aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 }}>
+      {stars.map((s, idx) => (
+        <span
+          key={idx}
+          className="tht-aura-p tht-aura-rainbow"
+          style={{
+            left: s.left,
+            top: s.top,
+            width: '5px',
+            height: '5px',
+            background: s.color,
+            boxShadow: `0 0 6px ${s.color}`,
+            animationDelay: s.delay,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
 export const PetSprite: React.FC<PetSpriteProps> = ({
   stage,
   mood,
@@ -1078,6 +1223,7 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
   isFocusing = false,
   isSleeping = false,
   siteReactionLine = null,
+  aura = 'none',
 }) => {
   const avatar: PetAvatarId = customization?.avatar ?? 'classic';
   const accessory: PetAccessoryId = customization?.accessory ?? 'none';
@@ -1167,6 +1313,7 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
           justifyContent: 'center',
         }}
       >
+        <AuraParticleLayer aura={aura} />
         {feedBurst && (
           <div
             key={feedBurst.id}
