@@ -167,9 +167,9 @@ export const SITUATION_PLAYBOOK: GuideItem[] = [
   {
     badge: '🎨 LEVELS',
     tone: 'cyan',
-    title: 'Level Up (Lv.1 → Lv.20+) & Design Your Own!',
+    title: 'Level Up (Lv.1 → Lv.20+) & Design/Share Your Own!',
     detail:
-      'Rename your pet anytime! Reach Lv.5 to unlock the ✏️ Pixel Designer and draw your own custom Tamagotchi, plus unlock 10 species, 11 hats, 9 skins & 8 themes.',
+      'Rename your pet anytime! Reach Lv.5 to unlock the ✏️ Pixel Designer, export 192×192 PNG stickers, and swap THT1 share codes with friends!',
   },
   {
     badge: '🔥 STREAK',

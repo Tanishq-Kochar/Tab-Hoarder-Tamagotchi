@@ -7,6 +7,11 @@ import {
   type PetCustomization,
   type PetMood,
 } from '../utils/petEngine';
+import {
+  decodeCustomSpriteCode,
+  downloadCustomSpritePng,
+  encodeCustomSpriteCode,
+} from '../utils/spriteCodec';
 
 export interface CustomPetDesignerProps {
   initialCells: string[];
@@ -100,6 +105,52 @@ export const CustomPetDesigner: React.FC<CustomPetDesignerProps> = ({
   const [mirror, setMirror] = useState(true);
   const [isPainting, setIsPainting] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importDraft, setImportDraft] = useState('');
+  const [shareNote, setShareNote] = useState<string | null>(null);
+
+  const flashNote = (msg: string) => {
+    setShareNote(msg);
+    window.setTimeout(() => {
+      setShareNote((cur) => (cur === msg ? null : cur));
+    }, 3200);
+  };
+
+  const handleCopyShareCode = async () => {
+    try {
+      const code = encodeCustomSpriteCode(cells);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+        flashNote('📋 Share code copied! Send it to a friend.');
+      } else {
+        setImportOpen(true);
+        setImportDraft(code);
+        flashNote('Copy the code from the box below!');
+      }
+    } catch {
+      const code = encodeCustomSpriteCode(cells);
+      setImportOpen(true);
+      setImportDraft(code);
+      flashNote('Copy the code from the box below!');
+    }
+  };
+
+  const handleImportCode = () => {
+    const decoded = decodeCustomSpriteCode(importDraft);
+    if (!decoded) {
+      flashNote('Invalid share code — must start with THT1:');
+      return;
+    }
+    setCells(decoded);
+    setImportOpen(false);
+    setImportDraft('');
+    flashNote('✓ Custom pet imported! Hit Save & Equip.');
+  };
+
+  const handleDownloadPng = () => {
+    const ok = downloadCustomSpritePng(cells);
+    flashNote(ok ? '🖼 Downloaded 192×192 PNG sticker!' : 'Could not export PNG.');
+  };
 
   const paintCell = (idx: number, forceErase = false) => {
     const nextColor = forceErase || eraser ? '' : brush;
@@ -344,6 +395,119 @@ export const CustomPetDesigner: React.FC<CustomPetDesignerProps> = ({
           />
         ))}
       </div>
+
+      {/* Share Code, Import & PNG Sticker Export */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '5px' }}>
+        <button
+          type="button"
+          onClick={() => void handleCopyShareCode()}
+          style={{
+            padding: '5px 4px',
+            borderRadius: '5px',
+            border: '1px solid #38bdf8',
+            background: 'rgba(56, 189, 248, 0.14)',
+            color: '#e0f2fe',
+            fontFamily: 'inherit',
+            fontSize: '11px',
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          📋 Copy Code
+        </button>
+        <button
+          type="button"
+          onClick={() => setImportOpen((prev) => !prev)}
+          style={{
+            padding: '5px 4px',
+            borderRadius: '5px',
+            border: '1px solid #a855f7',
+            background: 'rgba(168, 85, 247, 0.16)',
+            color: '#f3e8ff',
+            fontFamily: 'inherit',
+            fontSize: '11px',
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          📥 Import
+        </button>
+        <button
+          type="button"
+          onClick={handleDownloadPng}
+          style={{
+            padding: '5px 4px',
+            borderRadius: '5px',
+            border: '1px solid #facc15',
+            background: 'rgba(250, 204, 21, 0.14)',
+            color: '#fef08a',
+            fontFamily: 'inherit',
+            fontSize: '11px',
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          🖼 PNG
+        </button>
+      </div>
+
+      {importOpen && (
+        <div style={{ display: 'flex', gap: '5px' }}>
+          <input
+            type="text"
+            value={importDraft}
+            onChange={(e) => setImportDraft(e.target.value)}
+            placeholder="Paste THT1:... share code"
+            aria-label="Custom pet share code"
+            style={{
+              flex: 1,
+              minWidth: 0,
+              padding: '5px 8px',
+              borderRadius: '5px',
+              border: '1px solid #334155',
+              background: '#0b1120',
+              color: '#f8fafc',
+              fontFamily: 'inherit',
+              fontSize: '11.5px',
+            }}
+          />
+          <button
+            type="button"
+            onClick={handleImportCode}
+            style={{
+              padding: '5px 10px',
+              borderRadius: '5px',
+              border: '1px solid #22c55e',
+              background: 'rgba(34, 197, 94, 0.2)',
+              color: '#bbf7d0',
+              fontFamily: 'inherit',
+              fontSize: '11.5px',
+              fontWeight: 800,
+              cursor: 'pointer',
+            }}
+          >
+            Load
+          </button>
+        </div>
+      )}
+
+      {shareNote && (
+        <div
+          role="status"
+          style={{
+            padding: '5px 8px',
+            borderRadius: '5px',
+            background: 'rgba(56, 189, 248, 0.14)',
+            border: '1px solid #38bdf8',
+            color: '#e0f2fe',
+            fontSize: '11.5px',
+            fontWeight: 700,
+            textAlign: 'center',
+          }}
+        >
+          {shareNote}
+        </div>
+      )}
 
       {/* Save & Back */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.6fr', gap: '6px' }}>
