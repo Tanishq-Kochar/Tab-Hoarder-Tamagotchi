@@ -9,11 +9,17 @@
 | Module | Role |
 | --- | --- |
 | `wxt.config.ts` | WXT + React configuration and Manifest V3 permissions declaration. |
-| `entrypoints/background.ts` | MV3 service worker registering lifecycle hooks, 15-minute health alarm, tab listeners, and runtime message handlers. |
-| `utils/petEngine.ts` | Serialized state engine owning `PetState` persistence, HP/XP/streak/mood calculations, stale-tab detection, Cryo-Vault archiving/revival, duplicate zapping, and domain tab grouping. |
-| `entrypoints/popup/App.tsx` | 320px React arcade HUD displaying pet state, Stale Tab Graveyard, Duplicate Zapper, Domain Tidier, Cryo-Vault (with Markdown export), and sound/overlay toggles. |
-| `entrypoints/content.tsx` | Content script mounting a dismissible Shadow DOM warning badge when `cornerOverlayEnabled` is `true` and `hp < 40`. |
-| `components/PetSprite.tsx` | Self-contained 22×22 `crispEdges` pixel-art SVG sprites (`Pixel Egg`, `Sproutling`, `Tab Dragon`) with mood-driven CSS keyframe animations and speech bubbles. |
+| `entrypoints/background.ts` | MV3 service worker registering lifecycle hooks, 15-minute health alarm, Pomodoro focus alarm, tab/auto-rule listeners, and runtime message handlers. |
+| `utils/petEngine.ts` | Serialized state engine owning `PetState` persistence, HP/XP/Coins/Levels (Lv. 1–20+), 6 evolution tiers, Boss Battles, Pomodoro Focus Sprints, Sleep/Night Mode, Tab Workspaces, Auto-Zap/Auto-Snooze, Daily Quests, Particle Auras, and lifetime analytics. |
+| `entrypoints/popup/App.tsx` | 320px React arcade HUD with Graveyard, Duplicate Zapper, Domain Tidier, Workspaces, Cryo-Vault (Markdown export), Shop/Quests, Stats/Trophies, Customization Studio, Pixel Designer, and Care Guide. |
+| `entrypoints/content.tsx` | Shadow DOM draggable/resizable PiP corner pet widget with edge-aware layout, live tab/boss/focus reactions, quick actions, and full arcade expansion. |
+| `components/PetSprite.tsx` | Procedural 22×22 `crispEdges` pixel-art SVG sprites (10+ species + custom 12×12), 11 hats, 9 color skins, nightcap, focus glasses, and 4 animated particle auras. |
+| `components/BossSprite.tsx` | 16×16 procedural pixel-art boss sprites (`Tabzilla`, `RAM Monster`, `Hoard Hydra`). |
+| `components/CustomPetDesigner.tsx` | Interactive 12×12 pixel art studio (unlocked Lv. 5) with mirror symmetry, templates, share codes, and PNG sticker export. |
+| `utils/achievements.ts` | 10 Trophy Case achievements and claimable Coin/XP evaluator. |
+| `utils/siteReactions.ts` | 100% local hostname-based pet reactions and Focus Mode distraction callouts. |
+| `utils/spriteCodec.ts` | Compact `THT1:` palette + RLE share code encoder/decoder and 192×192 PNG sticker exporter. |
+| `utils/guideContent.ts` | Shared in-app Care Guide data synced directly with `petEngine.ts` constants. |
 | `utils/sfx.ts` | Zero-asset Web Audio API chiptune synthesizer (`playFeedChime`, `playEvolutionFanfare`, `playLaserZap`). |
 
 ---
@@ -72,7 +78,10 @@ flowchart TD
 | `ZAP_DUPLICATES` | `zapDuplicateTabs()` | Normalizes URLs, keeps the highest-priority copy, closes duplicates, awards `+3 HP` / `+10 XP` each. |
 | `GROUP_TABS_BY_DOMAIN` | `groupTabsByDomain()` | Groups unpinned current-window tabs sharing a root domain (2+ tabs), awards `+5 HP` / `+10 XP`. |
 | `CLEAR_VAULT` | `clearCryoVault()` | Empties `cryoVault` in storage. |
-| `SYNC_NOW` | `syncTabsAndBadge()` | Recomputes tab activity timestamps, duplicate count, streak, and toolbar badge. |
+| `FREEZE_WORKSPACE` | `freezeCurrentWorkspace(name, closeTabs)` | Snapshots unpinned HTTP(S) tabs in the current window before closing them for HP/XP/Coins. |
+| `RESTORE_WORKSPACE` | `restoreWorkspace(id)` | Reopens all saved tabs from a workspace snapshot in background tabs. |
+| `DELETE_WORKSPACE` | `deleteWorkspace(id)` | Removes a saved workspace snapshot from storage. |
+| `SYNC_NOW` | `syncTabsAndBadge()` | Recomputes tab activity timestamps, duplicate count, streak, boss spawns, and toolbar badge. |
 
 ---
 
