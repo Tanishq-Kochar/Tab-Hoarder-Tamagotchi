@@ -391,9 +391,8 @@ const CornerOverlay: React.FC = () => {
       const startY = event.clientY;
       const startRight = prefsRef.current.posRight;
       const startBottom = prefsRef.current.posBottom;
-      const rect = containerRef.current?.getBoundingClientRect();
-      const footprintW = rect?.width ?? prefsRef.current.petSize;
-      const footprintH = rect?.height ?? prefsRef.current.petSize;
+      const footprintW = prefsRef.current.petSize;
+      const footprintH = prefsRef.current.petSize;
 
       let moved = false;
       let latestRight = startRight;
@@ -1184,9 +1183,42 @@ const CornerOverlay: React.FC = () => {
       ? `${evolution.currentXp} / ${evolution.nextStageXp} XP`
       : `${evolution.currentXp} XP (MAX)`;
 
-  // Edge-aware orientation so expanding near the top or left side of the screen stays visible
-  const isInTopHalf = prefs.posBottom > window.innerHeight * 0.55;
-  const isInLeftHalf = prefs.posRight > window.innerWidth * 0.55;
+  // Viewport-safe orientation & bounds so the panel NEVER clips off the top, bottom, left, or right
+  const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const viewportH = typeof window !== 'undefined' ? window.innerHeight : 720;
+  const bubbleTop = viewportH - prefs.posBottom - prefs.petSize;
+  const spaceAbove = bubbleTop - 16;
+  const spaceBelow = prefs.posBottom - 16;
+  const isInTopHalf = spaceBelow > spaceAbove;
+  const isInLeftHalf = prefs.posRight > viewportW * 0.55;
+
+  const availablePanelMaxHeight = Math.max(
+    180,
+    Math.min(viewportH - 24, (isInTopHalf ? spaceBelow : spaceAbove) - 10),
+  );
+  const clampedPanelHeight =
+    prefs.panelHeight > 0 ? Math.min(prefs.panelHeight, availablePanelMaxHeight) : 0;
+  const panelRight = Math.round(
+    clamp(
+      isInLeftHalf ? prefs.posRight - (effectivePanelWidth - prefs.petSize) : prefs.posRight,
+      12,
+      Math.max(12, viewportW - effectivePanelWidth - 12),
+    ),
+  );
+  const panelVerticalStyle: React.CSSProperties = isInTopHalf
+    ? {
+        top: `${Math.round(clamp(bubbleTop + prefs.petSize + 10, 12, Math.max(12, viewportH - 200)))}px`,
+      }
+    : {
+        bottom: `${Math.round(clamp(prefs.posBottom + prefs.petSize + 10, 12, Math.max(12, viewportH - 200)))}px`,
+      };
+  const noticeVerticalStyle: React.CSSProperties =
+    spaceAbove < 90
+      ? { top: `${Math.round(clamp(bubbleTop + prefs.petSize + 10, 12, viewportH - 80))}px` }
+      : { bottom: `${Math.round(clamp(prefs.posBottom + prefs.petSize + 10, 12, viewportH - 80))}px` };
+  const noticeRight = Math.round(
+    clamp(prefs.posRight, 12, Math.max(12, viewportW - 272)),
+  );
 
   // Minimized dock pill mode (also freely draggable like PiP)
   if (viewMode === 'minimized') {
@@ -1281,7 +1313,10 @@ const CornerOverlay: React.FC = () => {
           className="tht-pop-in"
           style={{
             pointerEvents: 'auto',
-            position: 'relative',
+            position: 'fixed',
+            right: `${noticeRight}px`,
+            ...noticeVerticalStyle,
+            zIndex: 2147483647,
             maxWidth: '260px',
             background: '#0b0f1a',
             border: `2px solid ${noticeBorder}`,
@@ -1318,14 +1353,14 @@ const CornerOverlay: React.FC = () => {
           <div
             style={{
               position: 'absolute',
-              ...(isInTopHalf ? { top: '-6px' } : { bottom: '-6px' }),
+              ...(spaceAbove < 90 ? { top: '-6px' } : { bottom: '-6px' }),
               ...(isInLeftHalf
                 ? { left: `${Math.round(prefs.petSize / 2) - 5}px` }
                 : { right: `${Math.round(prefs.petSize / 2) - 5}px` }),
               width: '9px',
               height: '9px',
               background: '#0b0f1a',
-              ...(isInTopHalf
+              ...(spaceAbove < 90
                 ? {
                     borderLeft: `2px solid ${noticeBorder}`,
                     borderTop: `2px solid ${noticeBorder}`,
@@ -1349,11 +1384,14 @@ const CornerOverlay: React.FC = () => {
           aria-label={`${petState.name} ${isFull ? 'full' : 'quick'} panel`}
           style={{
             pointerEvents: 'auto',
-            position: 'relative',
+            position: 'fixed',
+            right: `${panelRight}px`,
+            ...panelVerticalStyle,
+            zIndex: 2147483647,
             width: `${effectivePanelWidth}px`,
-            height: prefs.panelHeight > 0 ? `${prefs.panelHeight}px` : 'auto',
-            maxWidth: 'calc(100vw - 36px)',
-            maxHeight: 'calc(100vh - 115px)',
+            height: clampedPanelHeight > 0 ? `${clampedPanelHeight}px` : 'auto',
+            maxWidth: 'calc(100vw - 24px)',
+            maxHeight: `${availablePanelMaxHeight}px`,
             background: '#0b0f1a',
             border: `2px solid ${accentColor}`,
             borderRadius: '12px',
